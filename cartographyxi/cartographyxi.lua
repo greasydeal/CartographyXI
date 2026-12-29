@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.18';
+addon.version   = '0.19';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -45,10 +45,10 @@ local ACTIONS = {
 local defaults = T{
     visible = true,
     map_opacity = 0.8,
-    background_opacity = 0.3,
+    background_opacity = 0.35,
     zoom = 1.5, -- The zoom of the last map shown.
     zooms = T{ }, -- Zoom of each map, by zone and floor.
-    zoom_mode = 'saved', -- How a new map gets its zoom. See ZOOM_MODES.
+    zoom_mode = 'same', -- How a new map gets its zoom. See ZOOM_MODES.
     map_source = 'pivot', -- Where map images come from. See MAP_SOURCES.
     map_sources = T{ }, -- Maps with a choice of their own, by zone and floor.
     pixels_per_yalm = 0, -- The size to match. 0 until a map has been shown.
@@ -86,7 +86,7 @@ local function own(s)
 
     -- Version 0.14 had only two zoom modes.
     if (s.match_zoom ~= nil) then
-        s.zoom_mode = s.match_zoom and 'scale' or s.zoom_mode;
+        s.zoom_mode = s.match_zoom and 'scale' or 'saved';
         s.match_zoom = nil;
     end
 
@@ -700,7 +700,7 @@ ashita.events.register('command', 'cartographyxi_command', function (e)
     if (#args == 1) then
         toggle_map();
     elseif (args[2]:lower() == 'reset') then
-        config.window.x, config.window.y, config.window.w, config.window.h = 100, 100, 500, 500;
+        config.window = copy(defaults.window);
         config.visible = true;
         state.place_window = true;
         state.view.follow = true;

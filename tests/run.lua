@@ -138,7 +138,7 @@ package.preload['settings'] = function () return {
         for k, v in pairs(d) do saved[k] = v; end
         return saved;
     end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ zooms = {}, map_source = 'pivot', map_sources = {}, zoom_mode = 'saved', pixels_per_yalm = 0, marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    reset = function () local s = {}; for k, v in pairs(defaults) do s[k] = v; end; saved = s; on_settings(s); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -257,8 +257,8 @@ local f = present();
 assert(f.circle == 4 and not f.arrow, 'the default marker is a small circle');
 saved.marker.shape, saved.marker.size = 'Arrow', 9;
 f = present(0);
-near(ui.win[3], 500, 'saved width used');
-assert(f.image.id == 1000 and f.bg == 0.3);
+near(ui.win[3], 500, 'default width'); near(ui.win[4], 500, 'default height');
+assert(saved.zoom_mode == 'same' and f.image.id == 1000 and f.bg == 0.35);
 near(f.arrow[1][1], 100 + 250 + 9, 'player is centred, facing east');
 near((f.image.b[1] - f.image.a[1]), 512 * 1.5, 'map width on screen');
 assert(bit.rshift(f.image.col, 24) == math.floor(0.8 * 255), 'map opacity');
@@ -457,6 +457,7 @@ hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line i
 local function zoom_on(zone, floor) me.zone, floor_now = zone, floor; f = present(); return (f.image.b[1] - f.image.a[1]) / 512; end
 files[54298] = files[5313];
 saved.zooms = {}; on_settings(saved); present(); ui.win[3] = 500;
+saved.zoom_mode = 'saved';
 local function press(n) ui.click = n .. 'x'; present(); ui.click = nil; end
 zoom_on(100, 0); press(1);
 near(zoom_on(101, 1), 1, 'a new map starts at the last zoom used'); press(3);
@@ -509,13 +510,13 @@ me.x, me.y = 0, 0;
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
 ui.close = true; present(); ui.close = false; assert(not present().drawn);
 local cmd = { command = '/cxi' }; events.command(cmd); assert(cmd.blocked and present().drawn);
-events.command({ command = '/CXI reset' }); present(); assert(saved.window.w == 500);
+events.command({ command = '/CXI reset' }); present(); assert(saved.window.w == 500 and saved.window.x == 100 and saved.window ~= defaults.window);
 cmd = { command = '/other' }; events.command(cmd); assert(not cmd.blocked);
 on_settings(saved); present();
 events.command({ command = '/cxi' }); events.command({ command = '/cxi settings' });
 f = present(); assert(f.settings and not f.drawn, 'settings open while the map is hidden');
 ui.click = 'Reset to defaults'; present(); ui.click = nil; f = present();
-assert(f.drawn and f.bg == 0.3 and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
+assert(f.drawn and f.bg == 0.35 and saved.zoom_mode == 'same' and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
 assert(f.circle == 4 and f.line, 'default marker is back');
 events.unload(); assert(alive == 0, 'textures freed on unload');
 
