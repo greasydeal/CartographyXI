@@ -458,7 +458,7 @@ present(); ui.win[3] = 500; f = present();
 assert(f.rows[1] == '##zoom 1x 3x 5x Show whole map Settings', f.rows[1]); near(f.settings_x, 500 - 64, 'Settings hugs the right side');
 assert(f.rows[2] == '##opacity Default XIPivot Original', f.rows[2]);
 assert(f.rows[3]:find('^Follow me Notepad'), f.rows[3]);
-ui.win[3] = 1200; f = present(); assert(f.rows[1] == '##zoom 1x 3x 5x Show whole map ##opacity Default XIPivot Original Settings', f.rows[1]);
+ui.win[3] = 1200; f = present(); assert(f.rows[1] == '##zoom 1x 3x 5x Show whole map Settings' and f.rows[2] == '##opacity Default XIPivot Original', f.rows[1]);
 ui.win[3] = 260; f = present(); assert(f.rows[1] == '##zoom 1x 3x 5x Settings' and f.rows[2] == 'Show whole map' and f.rows[3]:find('^##opacity Default'), f.rows[2]); near(f.settings_x, 260 - 64);
 ui.win[3] = 150; f = present(); assert(f.rows[1] == '##zoom Settings', f.rows[1]); near(f.settings_x, 150 - 64, 'Settings stays');
 
@@ -475,7 +475,7 @@ assert(hint('', '1005').hint == 'Press Back to close');
 assert(hint('', '').hint == nil, 'nothing bound, nothing shown');
 f = hint('77', ''); assert(f.rows[2] == '##opacity Default XIPivot Original' and f.rows[3] == 'Follow me Notepad Party Alliance Markers', f.rows[3]);
 near(f.hint_x, 500 - 16 * 7, 'on the second row');
-ui.win[3] = 1200; f = present(0); assert(f.rows[1]:find('Original Settings$') and f.rows[2] == 'Follow me Notepad Party Alliance Markers', f.rows[2]);
+ui.win[3] = 1200; f = present(0); assert(f.rows[2] == '##opacity Default XIPivot Original' and f.rows[3] == 'Follow me Notepad Party Alliance Markers', f.rows[2]);
 near(f.hint_x, 1200 - 16 * 7);
 hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line in a narrow window');
 

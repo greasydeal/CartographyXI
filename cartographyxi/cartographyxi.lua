@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.22';
+addon.version   = '0.23';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -484,7 +484,6 @@ local function draw_toolbar(width)
     local settings_width = button_width('Settings');
     local right, used = width, 0; -- Where the current row has to end, and how much of it is taken.
     local right_item = nil;
-    local row = 1;
 
     ---Keeps the right end of the current row for one item, which is drawn once the row is full.
     local function reserve_right(item_width, draw)
@@ -500,7 +499,6 @@ local function draw_toolbar(width)
             right_item();
         end
         right_item, right, used = nil, width, 0;
-        row = row + 1;
     end
 
     ---Makes room for the next control, on this row if it fits.
@@ -557,7 +555,9 @@ local function draw_toolbar(width)
     place(button_width('Show whole map'));
     draw_whole_map();
 
-    -- The choice of map images sits beside the opacity slider, and moves to the next row with it.
+    end_row();
+
+    -- Opacity and the choice of map images have a row of their own.
     local group = slider;
     if (state.entry ~= nil) then
         local labels = { 'Default' };
@@ -566,15 +566,9 @@ local function draw_toolbar(width)
         end
         group = group + gap + group_width(labels);
     end
-    keep_together(group);
-    place(slider);
-    imgui.SetNextItemWidth(slider);
-    opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
-    if (state.entry ~= nil) then
-        draw_map_source(function (label) place(check_width(label)); end);
-    end
 
-    -- The reminder goes under Settings: on the second row of controls, or on a line of its own when the window is too narrow.
+    -- The reminder goes under Settings: on that row if there is room, else on the next one, or on a line of its own
+    -- when the window is too narrow.
     local hint = close_hint();
     local hint_width = hint ~= nil and text_width(hint) or 0;
     local follow_width = check_width('Follow me');
@@ -582,12 +576,19 @@ local function draw_toolbar(width)
     local function draw_hint()
         imgui.TextUnformatted(hint);
     end
-    local hint_placed = false;
-    if (hint ~= nil and hint_fits and row > 1 and used + gap + hint_width <= right) then
+    local hint_placed = hint ~= nil and group + gap + hint_width <= width;
+    if (hint_placed) then
         reserve_right(hint_width, draw_hint);
-        hint_placed = true;
+    end
+
+    place(slider);
+    imgui.SetNextItemWidth(slider);
+    opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
+    if (state.entry ~= nil) then
+        draw_map_source(function (label) place(check_width(label)); end);
     end
     end_row();
+
     if (hint ~= nil and hint_fits and not hint_placed) then
         reserve_right(hint_width, draw_hint);
     end
@@ -612,7 +613,7 @@ local function draw_toolbar(width)
 
     end_row();
 
-    if (hint ~= nil and not hint_fits) then
+    if (hint ~= nil and not hint_fits and not hint_placed) then
         imgui.SetCursorPosX(math.max(0, width - hint_width));
         imgui.TextUnformatted(hint);
     end
