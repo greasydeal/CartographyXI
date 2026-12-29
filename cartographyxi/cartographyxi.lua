@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.24';
+addon.version   = '0.25';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -316,10 +316,21 @@ local function opacity_slider(label, key, format)
     end
 end
 
+---A button that puts one setting back to its default. Returns true when pressed.
+local function default_button(id)
+    imgui.SameLine();
+    return imgui.Button('Default##' .. id);
+end
+
 local function size_slider(label, key)
     local value = { config.window[key] };
     if (imgui.SliderInt(label, value, MIN_WINDOW, 2000)) then
         config.window[key] = math.max(MIN_WINDOW, value[1]);
+        state.place_window = true;
+        queue_save();
+    end
+    if (default_button(key)) then
+        config.window[key] = defaults.window[key];
         state.place_window = true;
         queue_save();
     end
@@ -362,6 +373,10 @@ local function draw_marker_settings()
     color_setting('Fill', 'fill');
     color_setting('Outline', 'outline');
     marker_slider('Outline width', 'outline_width', 1, 10);
+    if (imgui.Button('Default##marker')) then
+        config.marker = copy(defaults.marker);
+        queue_save();
+    end
 end
 
 local function draw_party_settings()
@@ -631,6 +646,10 @@ local function draw_settings()
     end
     if (imgui.Begin('CartographyXI Settings', state.settings_open, ImGuiWindowFlags_AlwaysAutoResize)) then
         opacity_slider('Background opacity', 'background_opacity', '%.0f%%');
+        if (default_button('background')) then
+            config.background_opacity = defaults.background_opacity;
+            queue_save();
+        end
 
         imgui.Separator();
         imgui.Text('Window size');

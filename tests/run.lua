@@ -596,6 +596,18 @@ stop_following(); assert(not reopen(), 'stays off');
 click('Follow me'); assert(reopen(), 'and stays on');
 click('Always turn it back on'); assert(saved.follow_on_open == true); events.command({ command = '/cxi settings' });
 
+-- Default buttons put back one thing at a time.
+events.command({ command = '/cxi settings' });
+ui.win[3], ui.win[4] = 700, 400; saved.background_opacity, saved.map_opacity = 0.9, 0.5; present();
+saved.marker.shape, saved.marker.size, saved.marker.fill_color[1] = 'Arrow', 20, 0;
+click('Default##w'); present(); assert(saved.window.w == 500 and saved.window.h == 400 and ui.win[3] == 500);
+click('Default##h'); present(); assert(saved.window.h == 500 and ui.win[4] == 500 and saved.background_opacity == 0.9);
+click('Default##background'); assert(saved.background_opacity == 0.35 and saved.marker.size == 20);
+click('Default##marker'); f = present();
+assert(saved.marker.shape == 'Circle' and saved.marker.size == 4 and saved.marker.fill_color[1] == 1 and saved.map_opacity == 0.5);
+assert(saved.marker ~= defaults.marker and saved.marker.fill_color ~= defaults.marker.fill_color, 'its own copy');
+events.command({ command = '/cxi settings' });
+
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
 ui.close = true; present(); ui.close = false; assert(not present().drawn);
