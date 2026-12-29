@@ -52,7 +52,7 @@ ffi.cast = function (ct, v)
     if (type(v) == 'table') then return v.addr; end
     if (ct == 'void*' and v == -1) then return false; end
     if (ct == 'cxi_get_floor_f') then
-        return function (_, x, height, y) floor_args = { x, height, y }; return floor_now; end;
+        return function (_, x, height, y) floor_args = { x, height, y }; return x == 77 and 99 or floor_now; end;
     end
     return real_cast(ct, v);
 end
@@ -92,6 +92,7 @@ local tmp = folder .. '/ROM/17/42.DAT';
 
 -- Fake Ashita -------------------------------------------------------------------------------------
 local me = { zone = 100, x = 0, y = 0, z = 5, yaw = 0, zoning = 0 };
+local members = {}; -- By party slot: 1 to 5 are the party, 6 to 17 the alliance.
 local events, saves, clock, printed = {}, 0, 0, {};
 os.clock = function () return clock; end
 print = function (s) table.insert(printed, s); end
@@ -102,6 +103,10 @@ GetPlayerEntity = function () return {}; end
 ashita = {
     interface_version = 4.3,
     events = { register = function (name, _, f) events[name] = f; end },
+    fs = {
+        exists = function (p) local f = io.open(p, 'r'); if (f) then f:close(); end return f ~= nil; end,
+        create_dir = function (p) os.execute('mkdir -p ' .. p); end,
+    },
     memory = {
         find = function (_, _, sig, offset) local a = signatures[sig:sub(1, 4)]; return a and a + offset or 0; end,
         read_uint8 = function (a) return peek(a, 1); end,
@@ -112,14 +117,24 @@ ashita = {
 AshitaCore = {
     GetMemoryManager = function () return {
         GetPlayer = function () return { GetIsZoning = function () return me.zoning; end }; end,
-        GetParty = function () return { GetMemberZone = function () return me.zone; end, GetMemberTargetIndex = function () return 1; end }; end,
+        GetParty = function () return {
+            GetMemberZone = function (_, i) return i == 0 and me.zone or members[i].zone or me.zone; end,
+            GetMemberTargetIndex = function (_, i) return i + 1; end,
+            GetMemberIsActive = function (_, i) return members[i] and 1 or 0; end,
+            GetMemberName = function (_, i) return members[i].name; end,
+            GetMemberServerId = function (_, i) return 500 + i; end,
+        }; end,
         GetEntity = function () return {
-            GetLocalPositionX = function () return me.x; end, GetLocalPositionY = function () return me.y; end,
-            GetLocalPositionZ = function () return me.z; end, GetLocalPositionYaw = function () return me.yaw; end,
+            GetRawEntity = function (_, t) return not members[t - 1].gone and {} or nil; end,
+            GetServerId = function (_, t) return members[t - 1].id or 500 + t - 1; end,
+            GetRenderFlags0 = function (_, t) return members[t - 1].flags or 0x200; end,
+            GetLocalPositionX = function (_, t) return (members[t - 1] or me).x; end, GetLocalPositionY = function (_, t) return (members[t - 1] or me).y; end,
+            GetLocalPositionZ = function (_, t) return (members[t - 1] or me).z; end, GetLocalPositionYaw = function () return me.yaw; end,
         }; end,
     }; end,
     GetChatManager = function () return { IsInputOpen = function () return ui.chat or 0; end }; end,
-    GetResourceManager = function () return { GetFilePath = function (_, id)
+    GetInstallPath = function () return folder; end,
+    GetResourceManager = function () return { GetString = function (_, _, id) return 'Zone ' .. id; end, GetFilePath = function (_, id)
         if (files[id] == nil) then return ''; end
         current_dat = id;
         local f = io.open(tmp, 'wb'); f:write(files[id]); f:close();
@@ -143,6 +158,7 @@ package.preload['settings'] = function () return {
 }; end
 
 -- Fake ImGui --------------------------------------------------------------------------------------
+ImGuiCond_FirstUseEver, ImGuiMouseButton_Right, ImGuiInputTextFlags_AllowTabInput = 4, 1, 32;
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
@@ -155,9 +171,10 @@ local drawlist = {
         for _, t in ipairs(fake_textures) do assert(t.addr ~= id or not t.freed, 'drew a freed texture'); end
         frame.image = { id = id, a = a, b = b, col = col };
     end,
+    AddText = function (_, _, _, s) frame.labels[s] = true; end,
     AddTriangleFilled = function (_, a, b, c, col) frame.arrow, frame.fill = { a, b, c }, col; end,
     AddTriangle = function (_, _, _, _, col, width) frame.line, frame.width = col, width; end,
-    AddCircleFilled = function (_, _, r, col) frame.circle, frame.fill = r, col; end,
+    AddCircleFilled = function (_, at, r, col) table.insert(frame.circles, { at = at, col = col }); frame.circle, frame.fill = r, col; end,
     AddCircle = function (_, _, _, col, _, width) frame.line, frame.width = col, width; end,
     AddQuadFilled = function (_, a, _, _, _, col) frame.quad, frame.fill = a, col; end,
     AddQuad = function (_, _, _, _, _, col, width) frame.line, frame.width = col, width; end,
@@ -169,14 +186,16 @@ local function item(name)
     frame.same = false;
 end
 local imgui = {
-    SetNextWindowPos = function (p) ui.win[1], ui.win[2] = p[1], p[2]; end,
-    SetNextWindowSize = function (s) ui.win[3], ui.win[4] = s[1], s[2]; end,
+    SetNextWindowPos = function (p, _, pivot) if (pivot) then frame.editor_at = { p, pivot }; return; end ui.win[1], ui.win[2] = p[1], p[2]; end,
+    SetNextWindowSize = function (s, cond) if (cond == ImGuiCond_FirstUseEver) then return; end ui.win[3], ui.win[4] = s[1], s[2]; end,
     SetNextWindowSizeConstraints = function () end,
     SetNextWindowBgAlpha = function (a) frame.bg = a; end,
     PushStyleVar = function () depth = depth + 1; end, PopStyleVar = function () depth = depth - 1; end,
     Begin = function (name, open)
         depth = depth + 1;
-        if (name == 'CartographyXI') then frame.drawn = true; if (ui.close) then open[1] = false; end else frame.settings = true; end
+        if (name == 'CartographyXI') then frame.drawn = true; if (ui.close) then open[1] = false; end elseif (name == 'Map marker') then frame.editor = true;
+        elseif (name:find('###cartographyxi_notepad')) then frame.notepad = name:match('^(.-)###');
+        else frame.settings = true; end
         return true;
     end,
     End = function () depth = depth - 1; end,
@@ -201,7 +220,11 @@ local imgui = {
     SameLine = function (x) frame.at, frame.same = x, true; end,
     GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 }, ItemInnerSpacing = { x = 4 } }; end,
     GetFrameHeight = function () return 21; end, SetCursorPosX = function (x) frame.at, frame.wrapped = x, true; end,
-    TextUnformatted = function (s) frame.hint, frame.hint_x, frame.same = s, frame.at, false; end,
+    BeginTooltip = function () depth = depth + 1; frame.in_tip = true; end, EndTooltip = function () depth = depth - 1; frame.in_tip = false; end,
+    IsMouseClicked = function (b) return ui.right and b == 1; end, SetKeyboardFocusHere = function () end,
+    InputText = function (label, buffer) if (ui.note) then buffer[1] = ui.note; end end,
+    InputTextMultiline = function (label, buffer) frame.pad, frame.pad_id = buffer[1], label; if (ui.pad) then buffer[1] = ui.pad; end end,
+    TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end frame.hint, frame.hint_x, frame.same = s, frame.at, false; end,
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
@@ -220,7 +243,7 @@ package.preload['imgui'] = function () return imgui; end
 
 local function present(seconds)
     clock = clock + (seconds or 1);
-    frame = { texts = {}, rows = {} };
+    frame = { texts = {}, rows = {}, circles = {}, labels = {} };
     events.d3d_present();
     assert(depth == 0, 'unbalanced ImGui calls');
     return frame;
@@ -449,8 +472,9 @@ near(f.hint_x, 500 - 16 * 7, 'under Settings, on the right');
 assert(hint('17,77', '1005,1015').hint == 'Press Ctrl + M or Back + Y to close');
 assert(hint('', '1005').hint == 'Press Back to close');
 assert(hint('', '').hint == nil, 'nothing bound, nothing shown');
-f = hint('77', ''); assert(f.rows[2] == 'Follow me Show whole map' and f.rows[3] == 'Default XIPivot Original', 'the choices stay together');
-ui.win[3] = 800; f = present(0); assert(f.rows[2] == 'Follow me Show whole map Default XIPivot Original', f.rows[2]);
+f = hint('77', ''); assert(f.rows[2] == 'Follow me Show whole map Notepad' and f.rows[3] == 'Party Alliance Markers Default XIPivot Original', f.rows[3]);
+ui.win[3] = 480; f = present(0); assert(f.rows[3] == 'Party Alliance Markers' and f.rows[4] == 'Default XIPivot Original', 'the choices stay together');
+ui.win[3] = 1000; f = present(0); assert(f.rows[2] == 'Follow me Show whole map Notepad Party Alliance Markers Default XIPivot Original', f.rows[2]);
 hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line in a narrow window');
 
 -- Each map, and each floor of it, remembers its own zoom.
@@ -506,6 +530,59 @@ ui.click = 'Follow me'; present(); ui.click = nil; assert(following());
 me.zone, floor_now = 101, 1; present(); assert(following(), 'changing zone leaves it on');
 me.x, me.y = 0, 0;
 
+-- Party and alliance members show up while the game has them loaded, on the same map.
+present(); ui.mouse = { -100, -100 };
+local function dots() return #present().circles; end
+local alone = dots();
+members = { [1] = { name = 'Ann', x = 10, y = 0, z = 0 }, [6] = { name = 'Bob', x = 20, y = 0, z = 0 } };
+assert(dots() == alone + 2);
+local ann = present().circles[1]; assert(ann.col == imgui.col32(255, 77, 191, 255), 'party color');
+ui.mouse = { ann.at[1], ann.at[2] }; assert(present().tip == 'Ann', 'the name shows under the mouse'); ui.mouse = { -100, -100 };
+near(ann.at[1], present().arrow[1][1] - 9 + (10 * 8 / 5) * saved.zoom, 'at their position');
+ui.click = 'Alliance'; present(); ui.click = nil; assert(dots() == alone + 1 and not saved.show_alliance);
+ui.click = 'Party'; present(); ui.click = nil; assert(dots() == alone);
+ui.click = 'Alliance'; present(); ui.click = nil; assert(dots() == alone + 1);
+ui.click = 'Party'; present(); ui.click = nil;
+members[6] = nil;
+for key, value in pairs({ zone = 5, gone = true, id = 9, flags = 0, x = 77 }) do
+    local old = members[1][key]; members[1][key] = value; assert(dots() == alone, key); members[1][key] = old;
+end
+assert(dots() == alone + 1); members = {};
+
+-- Right-clicking the map adds a marker, and right-clicking a marker changes it.
+local function click(label) ui.click = label; present(); ui.click = nil; end
+local function right_click(x, y) ui.mouse = { x, y }; ui.right = true; local r = present(); ui.right = false; return r; end
+local function stored(kind, id) local h = io.open(folder .. '/config/addons/cartographyxi/' .. kind .. '/' .. id .. '.txt'); if (h) then local s = h:read('*a'); h:close(); return s; end end
+local px, py = ui.win[1] + 280, ui.win[2] + 270;
+f = right_click(px, py); assert(f.editor and f.editor_at[2][1] == 1 and f.editor_at[2][2] == 1, 'opens towards the middle');
+click('Cancel##note'); f = present(); assert(not f.editor and #f.circles == alone); present(3); assert(stored('markers', '101_1') == nil, 'nothing saved');
+right_click(px, py); ui.note = 'Rare 100% spawn\there'; present(); ui.note = nil; click('Add marker');
+f = present(); assert(not f.editor and f.labels['Rare 100% spawn\there'] and #f.circles == alone + 1);
+near(f.circles[1].at[1], px); near(f.circles[1].at[2], py); assert(f.tip:find('Rare'));
+present(3); assert(stored('markers', '101_1'):find('Circle\tFF4D40\t1\tRare 100%% spawn here\n$'), 'saved');
+right_click(px + 3, py); assert(#present().circles == alone + 1); click('Diamond##note'); click('Show the note on the map'); click('Done');
+f = present(); assert(f.quad and not next(f.labels) and f.tip:find('Rare'), 'the hidden note still shows under the mouse');
+local z = saved.zoom; click('1x'); f = present(); near(f.quad[1], ui.win[1] + 250 + (px - ui.win[1] - 250) / z, 'stays in place on the map');
+me.zone, floor_now = 100, 0; f = present(); assert(not f.quad, 'other maps have their own');
+me.zone, floor_now = 101, 1; f = present(); assert(f.quad and not next(f.labels), 'loaded back from the file');
+click('Markers'); assert(not present().quad and not saved.show_markers); click('Markers');
+right_click(f.quad[1], f.quad[2] + 6); click('Delete marker'); present(3);
+assert(not present().quad and stored('markers', '101_1') == '', 'deleted');
+
+-- The notepad keeps a text file for each map.
+click('Notepad'); f = present(); assert(f.notepad == 'Notepad - Zone 101 (map 1)' and f.pad == '');
+local first_box = f.pad_id;
+ui.pad = 'Line 1\nLine 2'; present(0.1); ui.pad = nil;
+me.zone, floor_now = 100, 0; f = present(); assert(f.pad == '' and f.pad_id ~= first_box, 'the next map has its own box');
+assert(stored('notepad', '101_1') == 'Line 1\nLine 2', 'saved when leaving the map');
+me.zone, floor_now = 101, 1; f = present(); assert(f.pad == 'Line 1\nLine 2');
+ui.pad = 'More'; present(0.1); ui.pad = nil; assert(stored('notepad', '101_1') ~= 'More'); present(3); assert(stored('notepad', '101_1') == 'More', 'saved after a pause');
+events.command({ command = '/cxi' }); f = present(); assert(f.notepad and not f.drawn, 'open while the map is hidden'); events.command({ command = '/cxi' });
+events.command({ command = '/cxi notepad' }); assert(not present().notepad);
+local h = io.open(folder .. '/config/addons/cartographyxi/notepad/101_1.txt', 'w'); h:write('Outside'); h:close();
+events.command({ command = '/cxi notepad' }); assert(present().pad == 'Outside', 'picks up changes made outside the game');
+ui.pad = 'Last'; present(0.1); ui.pad = nil; ui.mouse = { 0, 0 };
+
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
 ui.close = true; present(); ui.close = false; assert(not present().drawn);
@@ -519,6 +596,7 @@ ui.click = 'Reset to defaults'; present(); ui.click = nil; f = present();
 assert(f.drawn and f.bg == 0.35 and saved.zoom_mode == 'same' and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
 assert(f.circle == 4 and f.line, 'default marker is back');
 events.unload(); assert(alive == 0, 'textures freed on unload');
+assert(stored('notepad', '101_1') == 'Last', 'resetting the settings keeps notes, and unloading saves them');
 
 -- A game update that moves the data gives a message, not a crash.
 signatures = {}; events.load(); assert(#printed == 1);

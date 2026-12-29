@@ -24,7 +24,10 @@ It is written for Ashita 4.30.
 | **Follow me** | Keep the map centered on you |
 | **Show whole map** | Fit the full map in the window |
 | Left-drag the map | Look around (stops following you) |
-| **Settings** button, or `/cxi settings` | Open the settings window: background opacity, window size, map images, zoom on new maps, player marker (shape, size, fill, outline), key and controller binds, reset |
+| Right-click the map | Add a marker with a note there, or change the marker under the mouse |
+| **Notepad** button, or `/cxi notepad` | Open a notepad for the current map |
+| **Party**, **Alliance**, **Markers** | Show or hide party members, alliance members and your own markers |
+| **Settings** button, or `/cxi settings` | Open the settings window: background opacity, window size, map images, zoom on new maps, player marker (shape, size, fill, outline), party and alliance colors, key and controller binds, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 
@@ -34,7 +37,9 @@ Controller binds work the same way and start out empty. Xbox (XInput) and other 
 
 The zoom number stays the same when you change maps. In the settings window you can instead have each map, including each floor of a dungeon, remember its own zoom, or match real distances. Matching changes the number a lot between towns and outdoor zones: the Buburimu Peninsula map covers four times the distance across that the Mhaura map does, so 1.4x becomes 5.6x.
 
-Settings are saved for each character.
+Party and alliance members show up while they are close enough for the game to load them, and only on the map you are looking at. Hold the mouse over one to see the name.
+
+Settings are saved for each character. Markers and notepad text are shared by all your characters, and resetting the settings leaves them alone. Each map, including each floor of a dungeon, has its own plain text files in `config\addons\cartographyxi`, under `markers` and `notepad`.
 
 ## Tests
 

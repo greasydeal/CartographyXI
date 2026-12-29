@@ -16,6 +16,9 @@ local ENTRY_SIZE = 14;
 -- The table does not store its length, so scan past its end and match on zone id.
 local ENTRY_LIMIT = 3000;
 local MAX_ZONE = 1000;
+-- Member 0 is the player, 1 to 5 their party, and 6 to 17 the rest of the alliance.
+local PARTY_SIZE, LAST_MEMBER = 6, 17;
+local RENDERED = 0x200;
 
 -- DAT file id bases, chosen by the low four bits of an entry's flags.
 local DAT_BASE = { [0] = 5312, [1] = 53295, [2] = 54295 };
@@ -69,6 +72,32 @@ function mapdata.player()
         z = entity:GetLocalPositionZ(target),
         yaw = entity:GetLocalPositionYaw(target),
     };
+end
+
+---Returns the party and alliance members the game has positions for: { name, alliance, x, y, z }.
+---The game only knows where members are while they are close enough to be loaded.
+function mapdata.members(zone)
+    local mm = AshitaCore:GetMemoryManager();
+    local party, entity = mm:GetParty(), mm:GetEntity();
+    local result = {};
+    for i = 1, LAST_MEMBER do
+        if (party:GetMemberIsActive(i) ~= 0 and party:GetMemberZone(i) == zone) then
+            local target = party:GetMemberTargetIndex(i);
+            -- A member who is out of range leaves old data behind, possibly of someone else.
+            if (target ~= 0 and entity:GetRawEntity(target) ~= nil
+                and entity:GetServerId(target) == party:GetMemberServerId(i)
+                and bit.band(entity:GetRenderFlags0(target), RENDERED) ~= 0) then
+                table.insert(result, {
+                    name = party:GetMemberName(i),
+                    alliance = i >= PARTY_SIZE,
+                    x = entity:GetLocalPositionX(target),
+                    y = entity:GetLocalPositionY(target),
+                    z = entity:GetLocalPositionZ(target),
+                });
+            end
+        end
+    end
+    return result;
 end
 
 ---Asks the game which floor a position is on. Returns nil when the zone's map data is not loaded yet.
