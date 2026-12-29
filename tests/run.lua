@@ -122,7 +122,7 @@ package.preload['settings'] = function () return {
         for k, v in pairs(d) do saved[k] = v; end
         return saved;
     end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ marker = defaults.marker, binds = defaults.binds, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    reset = function () on_settings(T{ marker = defaults.marker, keys = defaults.keys, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -210,6 +210,9 @@ events.load();
 assert(#printed == 0);
 
 local f = present();
+assert(f.circle == 4 and not f.arrow, 'the default marker is a small circle');
+saved.marker.shape, saved.marker.size = 'Arrow', 9;
+f = present(0);
 near(ui.win[3], 500, 'saved width used');
 assert(f.image.id == 1000 and f.bg == 0.3);
 near(f.arrow[1][1], 100 + 250 + 9, 'player is centred, facing east');
@@ -264,7 +267,7 @@ ui.click = 'Diamond'; present(); f = present(); assert(f.quad);
 ui.click = 'Fill'; present(); ui.click = nil; f = present(); assert(f.fill == nil and f.line, 'outline only');
 ui.click = 'Outline'; present(); ui.click = nil; f = present(); assert(f.fill == nil and f.line == nil);
 ui.slide = 'Marker size'; present(); ui.slide = nil; assert(saved.marker.size == 40, 'size is limited');
-assert(defaults.marker.shape == 'Arrow' and defaults.marker.fill_color[2] == 0.85, 'defaults are untouched');
+assert(defaults.marker.shape == 'Circle' and defaults.marker.fill_color[2] == 0.85, 'defaults are untouched');
 
 -- Key binds.
 local CTRL, M, N = 0x11, 0x4D, 0x4E;
@@ -282,7 +285,8 @@ local function shows(text)
     for _, t in ipairs(present().texts) do if (t == text) then return true; end end
     return false;
 end
-assert(shows('Show or hide: Not set'));
+assert(shows('Show or hide: M') and shows('Zoom in: Not set'), 'M is the default');
+key_down(M); key_up(M); assert(not present().drawn, 'M hides the map'); key_down(M); key_up(M);
 bind('toggle', M, 0xA2); assert(shows('Show or hide: Ctrl + M'), 'recorded in any order, left Ctrl counts as Ctrl');
 bind('zoom_in', M); bind('zoom_out', M, N);
 assert(shows('Zoom in: M') and shows('Zoom out: M + N'));
@@ -297,7 +301,20 @@ bind('zoom_out', M); assert(shows('Zoom in: Not set') and shows('Zoom out: M'), 
 ui.click = 'Set##toggle'; present(); ui.click = nil; key_down(0x1B); key_up(0x1B);
 assert(shows('Show or hide: Ctrl + M'), 'Escape keeps the old bind');
 ui.click = 'Clear##toggle'; present(); ui.click = nil; assert(shows('Show or hide: Not set'));
-assert(#defaults.binds.zoom_out == 0, 'default binds are untouched');
+assert(saved.keys.toggle == '' and saved.keys.zoom_out == '77' and defaults.keys.toggle == '77', 'a cleared bind stays cleared');
+-- Settings saved by 0.5: an empty bind gets the new default, and binds the player set are kept.
+local function from_05(toggle, zoom_in)
+    saved.keys = { toggle = '77', zoom_in = '', zoom_out = '' };
+    saved.binds = { toggle = toggle, zoom_in = zoom_in, zoom_out = {} };
+    on_settings(saved);
+    assert(saved.binds == nil);
+end
+saved.marker.shape, saved.marker.size = 'Arrow', 9;
+from_05({}, { N }); assert(saved.marker.shape == 'Circle' and saved.marker.size == 4, 'an untouched marker gets the new default');
+saved.marker.shape = 'Square'; from_05({}, { N }); assert(saved.marker.shape == 'Square', 'a chosen marker is kept');
+assert(shows('Show or hide: M') and shows('Zoom in: N'));
+from_05({ CTRL, M }, {}); assert(shows('Show or hide: Ctrl + M'));
+from_05({}, { M }); assert(shows('Show or hide: Not set') and shows('Zoom in: M'));
 events.command({ command = '/cxi settings' });
 
 -- Window size, closing, commands.
@@ -311,7 +328,7 @@ events.command({ command = '/cxi' }); events.command({ command = '/cxi settings'
 f = present(); assert(f.settings and not f.drawn, 'settings open while the map is hidden');
 ui.click = 'Reset to defaults'; present(); ui.click = nil; f = present();
 assert(f.drawn and f.bg == 0.3 and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
-assert(f.arrow and f.line, 'default marker is back');
+assert(f.circle == 4 and f.line, 'default marker is back');
 events.unload(); assert(alive == 0, 'textures freed on unload');
 
 -- A game update that moves the data gives a message, not a crash.

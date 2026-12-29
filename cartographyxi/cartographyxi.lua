@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.5';
+addon.version   = '0.6';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -35,16 +35,15 @@ local defaults = T{
     zoom = 1.5,
     window = T{ x = 100, y = 100, w = 500, h = 500 },
     marker = T{
-        shape = 'Arrow',
-        size = 9,
+        shape = 'Circle',
+        size = 4,
         fill = true,
         fill_color = T{ 1.0, 0.85, 0.1, 1.0 },
         outline = true,
         outline_color = T{ 0.0, 0.0, 0.0, 1.0 },
         outline_width = 2,
     },
-    -- Not set until the player picks keys, so nothing clashes with the game.
-    binds = T{ toggle = T{ }, zoom_in = T{ }, zoom_out = T{ } },
+    keys = T{ toggle = '77', zoom_in = '', zoom_out = '' }, -- Virtual key codes. 77 is M.
 };
 
 local function copy(value)
@@ -63,6 +62,24 @@ end
 local function own(s)
     for k, v in pairs(s) do
         s[k] = copy(v);
+    end
+
+    -- Version 0.5 saved binds as lists, with none set by default. Keep the ones the player set.
+    if (s.binds ~= nil) then
+        for name, keys in pairs(s.binds) do
+            if (#keys > 0) then
+                s.keys[name] = keybinds.to_text(keys);
+            end
+        end
+        if (#s.binds.toggle == 0 and (s.keys.zoom_in == s.keys.toggle or s.keys.zoom_out == s.keys.toggle)) then
+            s.keys.toggle = '';
+        end
+        s.binds = nil;
+
+        -- The default marker changed at the same time. Update it only if the player had left it alone.
+        if (s.marker.shape == 'Arrow' and s.marker.size == 9) then
+            s.marker.shape, s.marker.size = defaults.marker.shape, defaults.marker.size;
+        end
     end
     return s;
 end
@@ -89,6 +106,16 @@ local state = {
 local function say(text)
     print(chat.header(addon.name):append(chat.message(text)));
 end
+
+local function load_binds()
+    local binds = {};
+    for _, action in ipairs(ACTIONS) do
+        binds[action.key] = keybinds.from_text(config.keys[action.key]);
+    end
+    return binds;
+end
+
+local binds = load_binds();
 
 local function queue_save()
     state.save_at = os.clock() + SAVE_DELAY_SECONDS;
@@ -186,21 +213,26 @@ local function draw_marker_settings()
     marker_slider('Outline width', 'outline_width', 1, 10);
 end
 
+local function set_bind(action, keys)
+    binds[action] = keys;
+    config.keys[action] = keybinds.to_text(keys);
+    queue_save();
+end
+
 local function draw_keybind_settings()
     imgui.Text('Key binds');
     for _, action in ipairs(ACTIONS) do
         local recording = state.recording ~= nil and state.recording.action == action.key;
         if (imgui.Button((recording and 'Cancel##' or 'Set##') .. action.key)) then
-            state.recording = not recording and { action = action.key, keys = T{ } } or nil;
+            state.recording = not recording and { action = action.key, keys = {} } or nil;
         end
         imgui.SameLine();
         if (imgui.Button('Clear##' .. action.key)) then
-            config.binds[action.key] = T{ };
+            set_bind(action.key, {});
             state.recording = nil;
-            queue_save();
         end
         imgui.SameLine();
-        local text = keybinds.describe(config.binds[action.key]);
+        local text = keybinds.describe(binds[action.key]);
         if (recording) then
             text = #state.recording.keys > 0 and keybinds.describe(state.recording.keys) or 'Hold your keys, then let go...';
         end
@@ -388,6 +420,7 @@ end
 settings.register('settings', 'cartographyxi_settings', function (s)
     if (s ~= nil) then
         config = own(s);
+        binds = load_binds();
         state.view.zoom = view.new(config.zoom).zoom;
         state.place_window = true;
     end
@@ -436,14 +469,13 @@ end
 ---Stores a recorded bind. Another action using the same keys loses them.
 local function finish_recording()
     local action, keys = state.recording.action, state.recording.keys;
-    for name, other in pairs(config.binds) do
-        if (keybinds.same(other, keys)) then
-            config.binds[name] = T{ };
+    for _, other in ipairs(ACTIONS) do
+        if (keybinds.same(binds[other.key], keys)) then
+            set_bind(other.key, {});
         end
     end
-    config.binds[action] = keys;
+    set_bind(action, keys);
     state.recording = nil;
-    queue_save();
 end
 
 local function typing()
@@ -468,7 +500,7 @@ ashita.events.register('key', 'cartographyxi_key', function (e)
     if (e.blocked or not down or typing()) then
         return;
     end
-    local action = keybinds.find(config.binds, key, is_down);
+    local action = keybinds.find(binds, key, is_down);
     if (action == nil) then
         return;
     end

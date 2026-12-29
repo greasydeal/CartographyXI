@@ -118,6 +118,20 @@ function keybinds.record(keys, key, down)
     return nil;
 end
 
+---Converts a bind to text for saving, such as '17,77'. Text can be saved as empty; the settings library
+---would refill an empty list from its default, so a cleared bind would come back.
+function keybinds.to_text(keys)
+    return table.concat(keys, ',');
+end
+
+function keybinds.from_text(text)
+    local keys = {};
+    for k in text:gmatch('%d+') do
+        table.insert(keys, tonumber(k));
+    end
+    return keys;
+end
+
 ---Returns whether two binds use the same keys, in any order.
 function keybinds.same(a, b)
     if (#a ~= #b) then

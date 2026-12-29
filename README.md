@@ -25,7 +25,7 @@ It is written for Ashita 4.30.
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 
-Key binds for show/hide, zoom in and zoom out start out empty. In the settings window, press **Set**, hold the keys you want (up to four, such as Ctrl + M), then let go. Binds are ignored while you type in chat. The game still sees the keys, so pick ones it does not use.
+**M** shows or hides the map. You can change that key, and set keys for zooming in and out. In the settings window, press **Set**, hold the keys you want (up to four, such as Ctrl + M), then let go. Binds are ignored while you type in chat. The game still sees the keys, so pick ones it does not use.
 
 Settings are saved for each character.
 
