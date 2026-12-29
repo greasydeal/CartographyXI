@@ -123,7 +123,7 @@ package.preload['settings'] = function () return {
         for k, v in pairs(d) do saved[k] = v; end
         return saved;
     end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    reset = function () on_settings(T{ zooms = {}, marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -259,7 +259,7 @@ ui.slide = 'Zoom'; present(); ui.slide = nil; near(saved.zoom, view.MAX_ZOOM, 'z
 for _, n in ipairs({ 1, 3, 5 }) do ui.click = n .. 'x'; present(); near(saved.zoom, n, 'zoom button'); end
 ui.click = 'Show whole map'; present(); ui.click = nil; near(saved.zoom, 500 / 512, 'whole map fits');
 ui.click = 'Settings'; assert(not present().settings, 'the button closes it again'); ui.click = nil;
-saved.zoom = 1.5; on_settings(saved);
+saved.zoom, saved.zooms = 1.5, {}; on_settings(saved);
 ui.wheel = 1; present(); ui.wheel = 0; near(saved.zoom, 1.5 * 1.15);
 
 -- Settings are written once things settle.
@@ -388,6 +388,19 @@ assert(hint('17,77', '1005,1015').hint == 'Press Ctrl + M or Back + Y to close')
 assert(hint('', '1005').hint == 'Press Back to close');
 assert(hint('', '').hint == nil, 'nothing bound, nothing shown');
 hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line in a narrow window');
+
+-- Each map, and each floor of it, remembers its own zoom.
+local function zoom_on(zone, floor) me.zone, floor_now = zone, floor; f = present(); return (f.image.b[1] - f.image.a[1]) / 512; end
+files[54298] = files[5313];
+saved.zooms = {}; on_settings(saved); present(); ui.win[3] = 500;
+local function press(n) ui.click = n .. 'x'; present(); ui.click = nil; end
+zoom_on(100, 0); press(1);
+near(zoom_on(101, 1), 1, 'a new map starts at the last zoom used'); press(3);
+near(zoom_on(101, 2), 3); press(5);
+near(zoom_on(100, 0), 1); near(zoom_on(101, 1), 3); near(zoom_on(101, 2), 5, 'floors are separate');
+near(saved.zooms['101_2'], 5, 'and it is saved'); assert(next(defaults.zooms) == nil);
+on_settings(saved); near(zoom_on(101, 2), 5, 'loading settings keeps it');
+zoom_on(101, 1);
 
 -- Only the checkbox and dragging turn following off.
 saved.marker.shape, saved.marker.size = 'Arrow', 9;

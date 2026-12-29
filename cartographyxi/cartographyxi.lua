@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.11';
+addon.version   = '0.12';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -37,7 +37,8 @@ local defaults = T{
     visible = true,
     map_opacity = 0.8,
     background_opacity = 0.3,
-    zoom = 1.5,
+    zoom = 1.5, -- The last zoom used, for maps that have none of their own yet.
+    zooms = T{ }, -- Zoom of each map, by zone and floor.
     window = T{ x = 100, y = 100, w = 500, h = 500 },
     marker = T{
         shape = 'Circle',
@@ -111,6 +112,16 @@ local state = {
     view = view.new(config.zoom),
 };
 
+local function zoom_key(entry)
+    return ('%d_%d'):format(entry.zone, entry.floor);
+end
+
+---Applies the zoom last used on the map being shown.
+local function restore_zoom()
+    local saved = state.entry ~= nil and config.zooms[zoom_key(state.entry)];
+    view.set_zoom(state.view, saved or config.zoom);
+end
+
 local function say(text)
     print(chat.header(addon.name):append(chat.message(text)));
 end
@@ -130,10 +141,18 @@ local function queue_save()
     state.save_at = os.clock() + SAVE_DELAY_SECONDS;
 end
 
+---Saves the current zoom for the map being shown.
+local function remember_zoom()
+    config.zoom = state.view.zoom;
+    if (state.entry ~= nil) then
+        config.zooms[zoom_key(state.entry)] = state.view.zoom;
+    end
+    queue_save();
+end
+
 local function set_zoom(zoom)
     view.set_zoom(state.view, zoom);
-    config.zoom = state.view.zoom;
-    queue_save();
+    remember_zoom();
 end
 
 local function toggle_map()
@@ -146,6 +165,7 @@ local function set_map(entry, image, message)
     mapimage.release(state.image);
     state.entry, state.image, state.message = entry, image, message;
     state.find_player = true;
+    restore_zoom();
 end
 
 ---Loads the right map when the zone or floor changes.
@@ -290,8 +310,7 @@ end
 local function draw_whole_map()
     if (imgui.Button('Show whole map') and state.area ~= nil) then
         view.fit(state.view, state.area);
-        config.zoom = state.view.zoom;
-        queue_save();
+        remember_zoom();
     end
 end
 
@@ -411,8 +430,7 @@ local function handle_mouse(area)
     local wheel = imgui.GetIO().MouseWheel;
     if (wheel ~= 0 and imgui.IsItemHovered()) then
         view.zoom_at(state.view, area, wheel, mx, my);
-        config.zoom = state.view.zoom;
-        queue_save();
+        remember_zoom();
     end
 end
 
@@ -527,7 +545,7 @@ settings.register('settings', 'cartographyxi_settings', function (s)
     if (s ~= nil) then
         config = own(s);
         binds = { keys = load_binds('keys'), buttons = load_binds('buttons') };
-        state.view.zoom = view.new(config.zoom).zoom;
+        restore_zoom();
         state.place_window = true;
     end
 end);
