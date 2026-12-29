@@ -555,12 +555,12 @@ local function right_click(x, y) ui.mouse = { x, y }; ui.right = true; local r =
 local function stored(kind, id) local h = io.open(folder .. '/config/addons/cartographyxi/' .. kind .. '/' .. id .. '.txt'); if (h) then local s = h:read('*a'); h:close(); return s; end end
 local px, py = ui.win[1] + 280, ui.win[2] + 270;
 f = right_click(px, py); assert(f.editor and f.editor_at[2][1] == 1 and f.editor_at[2][2] == 1, 'opens towards the middle');
-click('Cancel##note'); f = present(); assert(not f.editor and #f.circles == alone); present(3); assert(stored('markers', '101_1') == nil, 'nothing saved');
+click('Cancel##note'); f = present(); assert(not f.editor and #f.circles == alone and not f.quad); present(3); assert(stored('markers', '101_1') == nil, 'nothing saved');
 right_click(px, py); ui.note = 'Rare 100% spawn\there'; present(); ui.note = nil; click('Add marker');
-f = present(); assert(not f.editor and f.labels['Rare 100% spawn\there'] and #f.circles == alone + 1);
-near(f.circles[1].at[1], px); near(f.circles[1].at[2], py); assert(f.tip:find('Rare'));
-present(3); assert(stored('markers', '101_1'):find('Circle\tFF4D40\t1\tRare 100%% spawn here\n$'), 'saved');
-right_click(px + 3, py); assert(#present().circles == alone + 1); click('Diamond##note'); click('Show the note on the map'); click('Done');
+f = present(); assert(not f.editor and f.labels['Rare 100% spawn\there'] and f.quad and #f.circles == alone, "a new marker is a diamond");
+near(f.quad[1], px); near(f.quad[2], py - 6); assert(f.tip:find('Rare'));
+present(3); assert(stored('markers', '101_1'):find('Diamond\tFF4D40\t1\tRare 100%% spawn here\n$'), 'saved');
+right_click(px + 3, py); assert(present().quad); click('Circle##note'); f = present(); assert(not f.quad and #f.circles == alone + 1); click('Diamond##note'); click('Show the note on the map'); click('Done');
 f = present(); assert(f.quad and not next(f.labels) and f.tip:find('Rare'), 'the hidden note still shows under the mouse');
 local z = saved.zoom; click('1x'); f = present(); near(f.quad[1], ui.win[1] + 250 + (px - ui.win[1] - 250) / z, 'stays in place on the map');
 me.zone, floor_now = 100, 0; f = present(); assert(not f.quad, 'other maps have their own');

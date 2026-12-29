@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.20';
+addon.version   = '0.21';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -711,7 +711,7 @@ local function edit_marker(area, x, y)
         if (mx < 0 or my < 0 or mx > view.MAP_SIZE or my > view.MAP_SIZE) then
             return;
         end
-        marker = { x = mx, y = my, shape = 'Circle', color = { unpack(MARKER_COLOR) }, show = true, note = '' };
+        marker = { x = mx, y = my, shape = 'Diamond', color = { unpack(MARKER_COLOR) }, show = true, note = '' };
         config.show_markers = true;
     end
     -- Open towards the middle of the map, so the editor doesn't run off the screen.
