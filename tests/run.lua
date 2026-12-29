@@ -1,0 +1,236 @@
+-- Runs the addon outside the game, with stand-ins for Ashita, ImGui and Direct3D.
+-- Usage, from the repository root: luajit tests/run.lua
+package.path = './cartographyxi/?.lua;' .. package.path;
+local ffi = require 'ffi';
+local bit = require 'bit';
+
+local function near(a, b, what)
+    assert(math.abs(a - b) < 1e-6, ('%s: expected %s, got %s'):format(what or 'value', b, a));
+end
+local function le(n, size)
+    local t = {};
+    for i = 1, size do t[i] = string.char(n % 256); n = math.floor(n / 256); end
+    return table.concat(t);
+end
+
+-- Fake Direct3D -----------------------------------------------------------------------------------
+ffi.cdef[[ enum { S_OK = 0, D3DPOOL_MANAGED = 1, D3DFMT_A8R8G8B8 = 21, D3DFMT_DXT3 = 0x33545844 }; ]];
+local alive, fake_textures = 0, {};
+local real_cast = ffi.cast;
+package.preload['d3d8'] = function ()
+    return { get_device = function ()
+        return { CreateTexture = function (_, w, h, _, _, format)
+            alive = alive + 1;
+            local t = { w = w, h = h, format = format, pitch = w * 4 + 16, addr = 1000 + #fake_textures };
+            t.bits = ffi.new('uint8_t[?]', t.pitch * h);
+            function t:LockRect() return 0, { pBits = self.bits, Pitch = self.pitch }; end
+            function t:UnlockRect() end
+            function t:Release() assert(not self.freed, 'released twice'); self.freed = true; alive = alive - 1; end
+            table.insert(fake_textures, t);
+            return 0, t;
+        end };
+    end };
+end
+-- The addon casts textures and functions to native types; translate the fakes instead.
+local floor_now, floor_args = 0, nil;
+ffi.cast = function (ct, v)
+    if (type(v) == 'table') then return v.addr; end
+    if (ct == 'cxi_get_floor_f') then
+        return function (_, x, height, y) floor_args = { x, height, y }; return floor_now; end;
+    end
+    return real_cast(ct, v);
+end
+local real_cdef = ffi.cdef;
+ffi.cdef = function (s) return real_cdef((s:gsub('__thiscall', ''))); end
+
+-- Fake game memory --------------------------------------------------------------------------------
+local bytes, TABLE = {}, 0x5000;
+local function poke(addr, s) for i = 1, #s do bytes[addr + i - 1] = s:byte(i); end end
+local function peek(addr, n) local v = 0; for i = n - 1, 0, -1 do v = v * 256 + (bytes[addr + i] or 0); end return v; end
+poke(0x101C, le(TABLE, 4)); poke(0x300E, le(0x4000, 4)); poke(0x4000, le(0x9999, 4));
+local function entry(i, zone, floor, flags, scale, dat, ox, oy)
+    poke(TABLE + i * 14, le(zone, 2) .. le(floor, 1) .. '\0' .. le(flags, 1) .. le(scale % 256, 1) .. '\0\0'
+        .. le(dat, 2) .. le(ox % 65536, 2) .. le(oy % 65536, 2));
+end
+entry(0, 100, 0, 0, 4, 1, -256, -256);
+entry(1, 101, 1, 1, -8, 2, 10, -20);
+entry(2, 101, 2, 2, 4, 3, 0, 0);
+entry(3, 101, 2, 2, 9, 7, 0, 0); -- Duplicate: the first one wins.
+local signatures = { ['8A0D'] = 0x1000, ['8B54'] = 0x2000, ['8B74'] = 0x3000 };
+
+-- Fake DAT files ----------------------------------------------------------------------------------
+local function header(w, h, bits, kind)
+    return ('\0'):rep(0x41) .. le(40, 4) .. le(w, 4) .. le(h, 4) .. le(1, 2) .. le(bits, 2) .. ('\0'):rep(24) .. le(0, 4) .. le(kind, 4);
+end
+local palette = { '\0\0\0\0', '\10\20\30\128' };
+for i = 3, 256 do palette[i] = '\0\0\0\0'; end
+local files = {
+    [5313] = header(2, 2, 8, 0x0A) .. table.concat(palette) .. '\1\0\0\0',     -- bottom left pixel set
+    [53297] = header(8, 4, 0, 0x44585433) .. ('\0'):rep(8) .. ('A'):rep(16) .. ('B'):rep(16),
+    [54298] = header(2, 2, 24, 0x0A) .. '\1\2\3',                              -- cut short
+};
+local tmp = os.tmpname();
+
+-- Fake Ashita -------------------------------------------------------------------------------------
+local me = { zone = 100, x = 0, y = 0, z = 5, yaw = 0, zoning = 0 };
+local events, saves, clock, printed = {}, 0, 0, {};
+os.clock = function () return clock; end
+print = function (s) table.insert(printed, s); end
+addon = {};
+T = function (t) return t; end
+string.args = function (s) local r = {}; for w in s:gmatch('%S+') do table.insert(r, w); end return r; end
+GetPlayerEntity = function () return {}; end
+ashita = {
+    events = { register = function (name, _, f) events[name] = f; end },
+    memory = {
+        find = function (_, _, sig, offset) local a = signatures[sig:sub(1, 4)]; return a and a + offset or 0; end,
+        read_uint8 = function (a) return peek(a, 1); end,
+        read_uint16 = function (a) return peek(a, 2); end,
+        read_uint32 = function (a) return peek(a, 4); end,
+    },
+};
+AshitaCore = {
+    GetMemoryManager = function () return {
+        GetPlayer = function () return { GetIsZoning = function () return me.zoning; end }; end,
+        GetParty = function () return { GetMemberZone = function () return me.zone; end, GetMemberTargetIndex = function () return 1; end }; end,
+        GetEntity = function () return {
+            GetLocalPositionX = function () return me.x; end, GetLocalPositionY = function () return me.y; end,
+            GetLocalPositionZ = function () return me.z; end, GetLocalPositionYaw = function () return me.yaw; end,
+        }; end,
+    }; end,
+    GetResourceManager = function () return { GetFilePath = function (_, id)
+        if (files[id] == nil) then return ''; end
+        local f = io.open(tmp, 'wb'); f:write(files[id]); f:close();
+        return tmp;
+    end }; end,
+};
+package.preload['common'] = function () return {}; end
+package.preload['chat'] = function ()
+    return { header = function (s) return { append = function (_, m) return s .. m; end }; end, message = function (s) return s; end };
+end
+local saved, on_settings;
+package.preload['settings'] = function () return {
+    load = function (d) saved = d; return d; end, save = function () saves = saves + 1; end,
+    register = function (_, _, f) on_settings = f; end,
+}; end
+
+-- Fake ImGui --------------------------------------------------------------------------------------
+ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
+ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
+local ui = { win = { 0, 0, 200, 200 }, mouse = { 0, 0 }, wheel = 0 };
+local frame;
+local depth = 0;
+local drawlist = {
+    PushClipRect = function () depth = depth + 1; end, PopClipRect = function () depth = depth - 1; end,
+    AddImage = function (_, id, a, b, _, _, col)
+        for _, t in ipairs(fake_textures) do assert(t.addr ~= id or not t.freed, 'drew a freed texture'); end
+        frame.image = { id = id, a = a, b = b, col = col };
+    end,
+    AddTriangleFilled = function (_, a, b, c) frame.arrow = { a, b, c }; end,
+};
+local imgui = {
+    SetNextWindowPos = function (p) ui.win[1], ui.win[2] = p[1], p[2]; end,
+    SetNextWindowSize = function (s) ui.win[3], ui.win[4] = s[1], s[2]; end,
+    SetNextWindowSizeConstraints = function () end,
+    SetNextWindowBgAlpha = function (a) frame.bg = a; end,
+    PushStyleVar = function () depth = depth + 1; end, PopStyleVar = function () depth = depth - 1; end,
+    Begin = function (_, open) depth = depth + 1; frame.drawn = true; if (ui.close) then open[1] = false; end return true; end,
+    End = function () depth = depth - 1; end,
+    GetWindowPos = function () return ui.win[1], ui.win[2]; end,
+    GetWindowSize = function () return ui.win[3], ui.win[4]; end,
+    GetCursorScreenPos = function () return ui.win[1], ui.win[2]; end,
+    SetCursorScreenPos = function () end,
+    GetContentRegionAvail = function () return ui.win[3], ui.win[4]; end,
+    InvisibleButton = function () end,
+    IsItemActive = function () return ui.active; end, IsItemHovered = function () return true; end,
+    GetMousePos = function () return ui.mouse[1], ui.mouse[2]; end,
+    GetIO = function () return { MouseWheel = ui.wheel }; end,
+    GetWindowDrawList = function () return drawlist; end,
+    TextWrapped = function (s) frame.text = s; end,
+    BeginPopupContextItem = function () if (ui.menu) then depth = depth + 1; end return ui.menu; end,
+    EndPopup = function () depth = depth - 1; end, SameLine = function () end,
+    SliderFloat = function (label, v) if (ui.slide == label) then v[1] = 50; return true; end return false; end,
+    Button = function (label) return ui.click == label; end,
+    col32 = function (a, r, g, b) return bit.bor(bit.lshift(a, 24), bit.lshift(b, 16), bit.lshift(g, 8), r); end,
+};
+package.preload['imgui'] = function () return imgui; end
+
+local function present(seconds)
+    clock = clock + (seconds or 1);
+    frame = {};
+    events.d3d_present();
+    assert(depth == 0, 'unbalanced ImGui calls');
+    return frame;
+end
+
+-- Tests -------------------------------------------------------------------------------------------
+local view = require 'view';
+local x, y = view.world_to_map({ scale = 4, offset_x = -256, offset_y = -256 }, 100, 50);
+near(x, 336, 'map x'); near(y, 216, 'map y');
+local tip = view.arrow(0, 0, math.pi / 2, 10);
+near(tip[1], 0, 'arrow x'); near(tip[2], 10, 'heading south points down');
+
+local v, area = view.new(1), { x = 10, y = 20, w = 300, h = 200 };
+v.follow = false;
+local bx, by = view.screen_to_map(v, area, 200, 150);
+view.zoom_at(v, area, 3, 200, 150);
+local ax, ay = view.screen_to_map(v, area, 200, 150);
+near(ax, bx, 'zoom keeps x under the cursor'); near(ay, by, 'zoom keeps y under the cursor');
+view.zoom_at(v, area, 100, 200, 150);
+near(v.zoom, view.MAX_ZOOM, 'zoom limit');
+
+dofile('cartographyxi/cartographyxi.lua');
+events.load();
+assert(#printed == 0);
+
+local f = present();
+near(ui.win[3], 500, 'saved width used');
+assert(f.image.id == 1000 and f.bg == 0.3);
+near(f.arrow[1][1], 100 + 250 + 9, 'player is centred, facing east');
+near((f.image.b[1] - f.image.a[1]), 512 * 1.5, 'map width on screen');
+assert(bit.rshift(f.image.col, 24) == math.floor(0.8 * 255), 'map opacity');
+assert(floor_args[2] == 5, 'height goes second to the floor lookup');
+local t = fake_textures[1];
+assert(t.bits[t.pitch] == 10 and t.bits[t.pitch + 2] == 30 and t.bits[t.pitch + 3] == 255, 'bitmap is flipped the right way up');
+assert(t.bits[3] == 0, 'transparent pixel stays transparent');
+
+-- Dragging pans and stops following the player.
+ui.active, ui.mouse = true, { 300, 300 }; present();
+ui.mouse = { 330, 300 };
+f = present();
+near(f.arrow[1][1], 100 + 250 + 9 + 30, 'drag moves the map');
+ui.active = false;
+ui.menu, ui.click = true, 'Follow me'; f = present(); ui.click = nil;
+near(f.arrow[1][1], 359, 'follow again');
+ui.slide = 'Map opacity'; present(); ui.slide = nil;
+f = present(); near(saved.map_opacity, 0.5); assert(bit.rshift(f.image.col, 24) == 127);
+ui.menu = false;
+ui.wheel = 1; present(); ui.wheel = 0; near(saved.zoom, 1.5 * 1.15);
+
+-- Settings are written once things settle.
+local before = saves; present(3); assert(saves == before + 1); present(3); assert(saves == before + 1);
+
+-- Changing zone and floor swaps the map and frees the old one.
+me.zoning = 1; assert(not present().drawn); me.zoning = 0;
+me.zone, floor_now = 101, 1; f = present();
+assert(f.image.id == 1001 and alive == 1);
+t = fake_textures[2]; assert(t.bits[0] == 65 and t.bits[16] == 66);
+floor_now = 2; f = present(); assert(f.image == nil and f.text:find('cut short') and alive == 0);
+floor_now = 9; f = present(); assert(f.text:find('no map for this area'));
+floor_now = 1; f = present(); assert(f.image ~= nil and alive == 1);
+
+-- Window size, closing, commands.
+ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
+ui.close = true; present(); ui.close = false; assert(not present().drawn);
+local cmd = { command = '/cxi' }; events.command(cmd); assert(cmd.blocked and present().drawn);
+events.command({ command = '/CXI reset' }); present(); assert(saved.window.w == 500);
+cmd = { command = '/other' }; events.command(cmd); assert(not cmd.blocked);
+on_settings(saved); present();
+events.unload(); assert(alive == 0, 'textures freed on unload');
+
+-- A game update that moves the data gives a message, not a crash.
+signatures = {}; events.load(); assert(#printed == 1);
+f = present(); assert(f.text:find('game update'));
+
+os.remove(tmp);
+io.write('All tests passed.\n');

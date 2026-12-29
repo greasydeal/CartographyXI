@@ -1,0 +1,122 @@
+--[[
+* Reads the player's position and the game's own table of maps. Read-only: nothing is written to the game.
+--]]
+
+local ffi = require 'ffi';
+local bit = require 'bit';
+
+ffi.cdef[[
+    typedef int32_t (__thiscall* cxi_get_floor_f)(void* self, float x, float height, float y);
+]];
+
+local mapdata = {};
+
+local MODULE = 'FFXiMain.dll';
+local ENTRY_SIZE = 14;
+-- The table does not store its length, so scan past its end and match on zone id.
+local ENTRY_LIMIT = 3000;
+local MAX_ZONE = 1000;
+
+-- DAT file id bases, chosen by the low four bits of an entry's flags.
+local DAT_BASE = { [0] = 5312, [1] = 53295, [2] = 54295 };
+
+local table_ptr = 0;
+local floor_func = nil;
+local floor_self_ptr = 0;
+local index = nil;
+
+local function s8(v) return v >= 0x80 and v - 0x100 or v; end
+local function s16(v) return v >= 0x8000 and v - 0x10000 or v; end
+
+---Finds the game's map table and floor lookup. Returns false and a message if a game update moved them.
+function mapdata.init()
+    local mem = ashita.memory;
+    local tbl = mem.find(MODULE, 0, '8A0D????????5333C05684C95774??8A5424188B7424148B7C2410B9', 0x1C, 0);
+    local func = mem.find(MODULE, 0, '8B542408568D4424108BF18B4C2410508B44240C', 0, 0);
+    local self = mem.find(MODULE, 0, '8B7424148B4424108B7C240C8B0D', 0x0E, 0);
+    if (tbl == 0 or func == 0 or self == 0) then
+        return false, 'Could not find the map data in the game. A game update may have moved it.';
+    end
+
+    table_ptr = mem.read_uint32(tbl);
+    floor_self_ptr = mem.read_uint32(self);
+    if (table_ptr == 0 or floor_self_ptr == 0) then
+        return false, 'The map data in the game is empty.';
+    end
+
+    floor_func = ffi.cast('cxi_get_floor_f', func);
+    return true;
+end
+
+---Returns { zone, x, y, z, yaw }, or nil while zoning or logged out. `z` is height.
+function mapdata.player()
+    local mm = AshitaCore:GetMemoryManager();
+    local player, party, entity = mm:GetPlayer(), mm:GetParty(), mm:GetEntity();
+    if (player == nil or party == nil or entity == nil or player:GetIsZoning() ~= 0) then
+        return nil;
+    end
+
+    local zone = party:GetMemberZone(0);
+    local target = party:GetMemberTargetIndex(0);
+    if (zone == 0 or target == 0 or GetPlayerEntity() == nil) then
+        return nil;
+    end
+
+    return {
+        zone = zone,
+        x = entity:GetLocalPositionX(target),
+        y = entity:GetLocalPositionY(target),
+        z = entity:GetLocalPositionZ(target),
+        yaw = entity:GetLocalPositionYaw(target),
+    };
+end
+
+---Asks the game which floor a position is on. Returns nil when the zone's map data is not loaded yet.
+function mapdata.floor(p)
+    if (floor_func == nil) then
+        return nil;
+    end
+    local self = ashita.memory.read_uint32(floor_self_ptr);
+    if (self == 0) then
+        return nil;
+    end
+    return floor_func(ffi.cast('void*', self), p.x, p.z, p.y);
+end
+
+local function build_index()
+    local mem = ashita.memory;
+    index = {};
+    for i = 0, ENTRY_LIMIT - 1 do
+        local base = table_ptr + i * ENTRY_SIZE;
+        local zone = mem.read_uint16(base);
+        if (zone > 0 and zone < MAX_ZONE) then
+            local floor = mem.read_uint8(base + 2);
+            local key = zone * 256 + floor;
+            local scale = s8(mem.read_uint8(base + 5));
+            local dat_base = DAT_BASE[bit.band(mem.read_uint8(base + 4), 0x0F)];
+            if (index[key] == nil and scale ~= 0 and dat_base ~= nil) then
+                index[key] = {
+                    zone = zone,
+                    floor = floor,
+                    scale = scale,
+                    dat = dat_base + mem.read_uint16(base + 8),
+                    offset_x = s16(mem.read_uint16(base + 10)),
+                    offset_y = s16(mem.read_uint16(base + 12)),
+                };
+            end
+        end
+    end
+end
+
+---Returns the map entry for a zone and floor, or nil if the game has no map for it.
+function mapdata.entry(zone, floor)
+    if (table_ptr == 0 or floor < 0 or floor > 255) then
+        return nil;
+    end
+    if (index == nil) then
+        build_index();
+    end
+    return index[zone * 256 + floor];
+end
+
+return mapdata;

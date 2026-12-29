@@ -1,0 +1,274 @@
+addon.name      = 'cartographyxi';
+addon.author    = 'greasydeal';
+addon.version   = '0.1';
+addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
+addon.link      = 'https://github.com/greasydeal/CartographyXI';
+
+require 'common';
+
+local bit = require 'bit';
+local chat = require 'chat';
+local imgui = require 'imgui';
+local settings = require 'settings';
+local mapdata = require 'mapdata';
+local mapimage = require 'mapimage';
+local view = require 'view';
+
+local FLOOR_CHECK_SECONDS = 0.5;
+local SAVE_DELAY_SECONDS = 2;
+local ARROW_SIZE = 9;
+
+local defaults = T{
+    visible = true,
+    map_opacity = 0.8,
+    background_opacity = 0.3,
+    zoom = 1.5,
+    window = T{ x = 100, y = 100, w = 500, h = 500 },
+};
+
+local config = settings.load(defaults);
+
+local state = {
+    ready = false,
+    error = nil,
+    entry = nil,
+    image = nil,
+    message = nil,
+    map_key = nil,
+    next_check = 0,
+    save_at = nil,
+    place_window = true,
+    mouse = nil,
+    view = view.new(config.zoom),
+};
+
+local function say(text)
+    print(chat.header(addon.name):append(chat.message(text)));
+end
+
+local function queue_save()
+    state.save_at = os.clock() + SAVE_DELAY_SECONDS;
+end
+
+---Swaps to another map. Must run before the window is drawn: a texture already queued for drawing can't be freed.
+local function set_map(entry, image, message)
+    mapimage.release(state.image);
+    state.entry, state.image, state.message = entry, image, message;
+    state.view.follow = true;
+end
+
+---Loads the right map when the zone or floor changes.
+local function update_map(player)
+    local now = os.clock();
+    if (now < state.next_check) then
+        return;
+    end
+    state.next_check = now + FLOOR_CHECK_SECONDS;
+
+    local floor = mapdata.floor(player);
+    if (floor == nil) then
+        return;
+    end
+
+    local key = player.zone * 65536 + floor;
+    if (key == state.map_key) then
+        return;
+    end
+    state.map_key = key;
+
+    local entry = mapdata.entry(player.zone, floor);
+    if (entry == nil) then
+        set_map(nil, nil, ('The game has no map for this area. (zone %d, floor %d)'):format(player.zone, floor));
+        return;
+    end
+
+    local image, err = mapimage.load(entry.dat);
+    set_map(image ~= nil and entry or nil, image, err);
+end
+
+local function slider(label, key)
+    local value = { config[key] * 100 };
+    if (imgui.SliderFloat(label, value, 0, 100, '%.0f%%')) then
+        config[key] = math.max(0, math.min(1, value[1] / 100));
+        queue_save();
+    end
+end
+
+local function draw_menu(area)
+    if (not imgui.BeginPopupContextItem('cartographyxi_menu')) then
+        return;
+    end
+    slider('Map opacity', 'map_opacity');
+    slider('Background opacity', 'background_opacity');
+    if (imgui.Button('Follow me')) then
+        state.view.follow = true;
+    end
+    imgui.SameLine();
+    if (imgui.Button('Show whole map')) then
+        view.fit(state.view, area);
+        config.zoom = state.view.zoom;
+        queue_save();
+    end
+    imgui.EndPopup();
+end
+
+---Pans with a left drag and zooms with the wheel. Runs right after the invisible button covering the map.
+local function handle_mouse(area)
+    local mx, my = imgui.GetMousePos();
+    if (imgui.IsItemActive()) then
+        if (state.mouse ~= nil) then
+            view.pan(state.view, mx - state.mouse.x, my - state.mouse.y);
+        end
+        state.mouse = { x = mx, y = my };
+    else
+        state.mouse = nil;
+    end
+
+    local wheel = imgui.GetIO().MouseWheel;
+    if (wheel ~= 0 and imgui.IsItemHovered()) then
+        view.zoom_at(state.view, area, wheel, mx, my);
+        config.zoom = state.view.zoom;
+        queue_save();
+    end
+end
+
+local function draw_map(area, player)
+    local draw = imgui.GetWindowDrawList();
+    local v = state.view;
+    local px, py;
+    if (player ~= nil and player.zone == state.entry.zone) then
+        px, py = view.world_to_map(state.entry, player.x, player.y);
+        if (v.follow) then
+            view.center_on(v, px, py);
+        end
+    end
+
+    draw:PushClipRect({ area.x, area.y }, { area.x + area.w, area.y + area.h }, true);
+
+    local x1, y1 = view.map_to_screen(v, area, 0, 0);
+    local x2, y2 = view.map_to_screen(v, area, view.MAP_SIZE, view.MAP_SIZE);
+    local tint = imgui.col32(math.floor(config.map_opacity * 255), 255, 255, 255);
+    draw:AddImage(state.image.id, { x1, y1 }, { x2, y2 }, { 0, 0 }, { 1, 1 }, tint);
+
+    if (px ~= nil) then
+        local sx, sy = view.map_to_screen(v, area, px, py);
+        local a, b, c = view.arrow(sx, sy, player.yaw, ARROW_SIZE + 3);
+        draw:AddTriangleFilled(a, b, c, imgui.col32(255, 0, 0, 0));
+        a, b, c = view.arrow(sx, sy, player.yaw, ARROW_SIZE);
+        draw:AddTriangleFilled(a, b, c, imgui.col32(255, 255, 217, 26));
+    end
+
+    draw:PopClipRect();
+end
+
+---Remembers where the window is, so it opens there next time.
+local function remember_window()
+    local x, y = imgui.GetWindowPos();
+    local w, h = imgui.GetWindowSize();
+    local win = config.window;
+    if (x ~= win.x or y ~= win.y or w ~= win.w or h ~= win.h) then
+        win.x, win.y, win.w, win.h = x, y, w, h;
+        queue_save();
+    end
+end
+
+local function draw_window(player)
+    if (state.place_window) then
+        imgui.SetNextWindowPos({ config.window.x, config.window.y }, ImGuiCond_Always);
+        imgui.SetNextWindowSize({ config.window.w, config.window.h }, ImGuiCond_Always);
+        state.place_window = false;
+    end
+    imgui.SetNextWindowSizeConstraints({ 150, 150 }, { 10000, 10000 });
+    imgui.SetNextWindowBgAlpha(config.background_opacity);
+    imgui.PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
+
+    local open = { true };
+    local flags = bit.bor(ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse);
+    local shown = imgui.Begin('CartographyXI', open, flags);
+    imgui.PopStyleVar();
+    if (shown) then
+        remember_window();
+        local x, y = imgui.GetCursorScreenPos();
+        local w, h = imgui.GetContentRegionAvail();
+        if (w > 0 and h > 0) then
+            local area = { x = x, y = y, w = w, h = h };
+            imgui.InvisibleButton('cartographyxi_map', { w, h });
+            handle_mouse(area);
+            draw_menu(area);
+            if (state.image ~= nil) then
+                draw_map(area, player);
+            else
+                imgui.SetCursorScreenPos({ x + 10, y + 10 });
+                imgui.TextWrapped(state.error or state.message or 'Waiting for the map...');
+            end
+        end
+    end
+    imgui.End();
+
+    if (not open[1]) then
+        config.visible = false;
+        queue_save();
+    end
+end
+
+settings.register('settings', 'cartographyxi_settings', function (s)
+    if (s ~= nil) then
+        config = s;
+        state.view.zoom = view.new(config.zoom).zoom;
+        state.place_window = true;
+    end
+end);
+
+ashita.events.register('load', 'cartographyxi_load', function ()
+    state.ready, state.error = mapdata.init();
+    if (not state.ready) then
+        say(state.error);
+    end
+end);
+
+ashita.events.register('unload', 'cartographyxi_unload', function ()
+    settings.save();
+    mapimage.release(state.image);
+    state.image = nil;
+end);
+
+ashita.events.register('command', 'cartographyxi_command', function (e)
+    local args = e.command:args();
+    if (#args == 0 or (args[1]:lower() ~= '/cartographyxi' and args[1]:lower() ~= '/cxi')) then
+        return;
+    end
+    e.blocked = true;
+
+    if (#args == 1) then
+        config.visible = not config.visible;
+        queue_save();
+    elseif (args[2]:lower() == 'reset') then
+        config.window.x, config.window.y, config.window.w, config.window.h = 100, 100, 500, 500;
+        config.visible = true;
+        state.place_window = true;
+        state.view.follow = true;
+        queue_save();
+    else
+        say('/cxi shows or hides the map. /cxi reset puts the window back where it started.');
+    end
+end);
+
+ashita.events.register('d3d_present', 'cartographyxi_present', function ()
+    if (state.save_at ~= nil and os.clock() >= state.save_at) then
+        state.save_at = nil;
+        settings.save();
+    end
+    if (not config.visible) then
+        return;
+    end
+
+    -- Nothing to show while zoning or logged out.
+    local player = mapdata.player();
+    if (player == nil) then
+        return;
+    end
+    if (state.ready) then
+        update_map(player);
+    end
+    draw_window(player);
+end);
