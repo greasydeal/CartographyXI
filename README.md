@@ -21,9 +21,11 @@ It is written for Ashita 4.30.
 | Drag an edge or corner | Resize it |
 | Mouse wheel over the map | Zoom |
 | Left-drag the map | Look around (stops following you) |
-| **Settings** button, or `/cxi settings` | Open the settings window: transparency, window size, zoom, follow yourself, show the whole map, player marker (shape, size, fill, outline), reset |
+| **Settings** button, or `/cxi settings` | Open the settings window: transparency, window size, zoom, follow yourself, show the whole map, player marker (shape, size, fill, outline), key binds, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
+
+Key binds for show/hide, zoom in and zoom out start out empty. In the settings window, press **Set**, hold the keys you want (up to four, such as Ctrl + M), then let go. Binds are ignored while you type in chat. The game still sees the keys, so pick ones it does not use.
 
 Settings are saved for each character.
 

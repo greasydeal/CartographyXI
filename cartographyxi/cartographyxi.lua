@@ -1,23 +1,32 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.4';
+addon.version   = '0.5';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
 require 'common';
 
 local bit = require 'bit';
+local ffi = require 'ffi';
 local chat = require 'chat';
 local imgui = require 'imgui';
 local settings = require 'settings';
+local keybinds = require 'keybinds';
 local mapdata = require 'mapdata';
 local mapimage = require 'mapimage';
 local view = require 'view';
+
+ffi.cdef[[ short __stdcall GetKeyState(int key); ]];
 
 local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
 local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
 local MIN_WINDOW = 150;
+local ACTIONS = {
+    { key = 'toggle', label = 'Show or hide' },
+    { key = 'zoom_in', label = 'Zoom in' },
+    { key = 'zoom_out', label = 'Zoom out' },
+};
 
 local defaults = T{
     visible = true,
@@ -34,6 +43,8 @@ local defaults = T{
         outline_color = T{ 0.0, 0.0, 0.0, 1.0 },
         outline_width = 2,
     },
+    -- Not set until the player picks keys, so nothing clashes with the game.
+    binds = T{ toggle = T{ }, zoom_in = T{ }, zoom_out = T{ } },
 };
 
 local function copy(value)
@@ -71,6 +82,7 @@ local state = {
     mouse = nil,
     area = nil,
     settings_open = { false },
+    recording = nil, -- While a bind is being set: { action, keys }.
     view = view.new(config.zoom),
 };
 
@@ -174,9 +186,32 @@ local function draw_marker_settings()
     marker_slider('Outline width', 'outline_width', 1, 10);
 end
 
+local function draw_keybind_settings()
+    imgui.Text('Key binds');
+    for _, action in ipairs(ACTIONS) do
+        local recording = state.recording ~= nil and state.recording.action == action.key;
+        if (imgui.Button((recording and 'Cancel##' or 'Set##') .. action.key)) then
+            state.recording = not recording and { action = action.key, keys = T{ } } or nil;
+        end
+        imgui.SameLine();
+        if (imgui.Button('Clear##' .. action.key)) then
+            config.binds[action.key] = T{ };
+            state.recording = nil;
+            queue_save();
+        end
+        imgui.SameLine();
+        local text = keybinds.describe(config.binds[action.key]);
+        if (recording) then
+            text = #state.recording.keys > 0 and keybinds.describe(state.recording.keys) or 'Hold your keys, then let go...';
+        end
+        imgui.Text(action.label .. ': ' .. text);
+    end
+end
+
 ---Draws the separate settings window.
 local function draw_settings()
     if (not state.settings_open[1]) then
+        state.recording = nil;
         return;
     end
     if (imgui.Begin('CartographyXI Settings', state.settings_open, ImGuiWindowFlags_AlwaysAutoResize)) then
@@ -209,6 +244,9 @@ local function draw_settings()
 
         imgui.Separator();
         draw_marker_settings();
+
+        imgui.Separator();
+        draw_keybind_settings();
 
         imgui.Separator();
         if (imgui.Button('Reset to defaults')) then
@@ -388,6 +426,64 @@ ashita.events.register('command', 'cartographyxi_command', function (e)
         state.settings_open[1] = not state.settings_open[1];
     else
         say('/cxi shows or hides the map. /cxi settings opens the settings. /cxi reset puts the window back where it started.');
+    end
+end);
+
+local function is_down(key)
+    return bit.band(ffi.C.GetKeyState(key), 0x8000) ~= 0;
+end
+
+---Stores a recorded bind. Another action using the same keys loses them.
+local function finish_recording()
+    local action, keys = state.recording.action, state.recording.keys;
+    for name, other in pairs(config.binds) do
+        if (keybinds.same(other, keys)) then
+            config.binds[name] = T{ };
+        end
+    end
+    config.binds[action] = keys;
+    state.recording = nil;
+    queue_save();
+end
+
+local function typing()
+    local open = AshitaCore:GetChatManager():IsInputOpen();
+    return (open ~= 0 and open ~= false) or imgui.GetIO().WantTextInput;
+end
+
+ashita.events.register('key', 'cartographyxi_key', function (e)
+    local key, down, held = keybinds.read_event(e.wparam, e.lparam);
+
+    if (state.recording ~= nil) then
+        e.blocked = true;
+        local result = keybinds.record(state.recording.keys, key, down);
+        if (result == 'done') then
+            finish_recording();
+        elseif (result == 'cancel') then
+            state.recording = nil;
+        end
+        return;
+    end
+
+    if (e.blocked or not down or typing()) then
+        return;
+    end
+    local action = keybinds.find(config.binds, key, is_down);
+    if (action == nil) then
+        return;
+    end
+    e.blocked = true;
+
+    if (action == 'toggle') then
+        -- Holding the keys must not make the map flicker.
+        if (not held) then
+            config.visible = not config.visible;
+            queue_save();
+        end
+    elseif (config.visible) then
+        view.set_zoom(state.view, state.view.zoom * view.ZOOM_STEP ^ (action == 'zoom_in' and 1 or -1));
+        config.zoom = state.view.zoom;
+        queue_save();
     end
 end);
 

@@ -33,6 +33,11 @@ package.preload['d3d8'] = function ()
 end
 -- The addon casts textures and functions to native types; translate the fakes instead.
 local floor_now, floor_args = 0, nil;
+local ui;
+local pressed = {};
+package.loaded['ffi'] = setmetatable({ C = setmetatable({
+    GetKeyState = function (k) return pressed[k] and -32768 or 0; end,
+}, { __index = ffi.C }) }, { __index = ffi });
 ffi.cast = function (ct, v)
     if (type(v) == 'table') then return v.addr; end
     if (ct == 'cxi_get_floor_f') then
@@ -41,7 +46,7 @@ ffi.cast = function (ct, v)
     return real_cast(ct, v);
 end
 local real_cdef = ffi.cdef;
-ffi.cdef = function (s) return real_cdef((s:gsub('__thiscall', ''))); end
+ffi.cdef = function (s) return real_cdef((s:gsub('__%w+call', ''))); end
 
 -- Fake game memory --------------------------------------------------------------------------------
 local bytes, TABLE = {}, 0x5000;
@@ -98,6 +103,7 @@ AshitaCore = {
             GetLocalPositionZ = function () return me.z; end, GetLocalPositionYaw = function () return me.yaw; end,
         }; end,
     }; end,
+    GetChatManager = function () return { IsInputOpen = function () return ui.chat or 0; end }; end,
     GetResourceManager = function () return { GetFilePath = function (_, id)
         if (files[id] == nil) then return ''; end
         local f = io.open(tmp, 'wb'); f:write(files[id]); f:close();
@@ -116,7 +122,7 @@ package.preload['settings'] = function () return {
         for k, v in pairs(d) do saved[k] = v; end
         return saved;
     end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ marker = defaults.marker, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    reset = function () on_settings(T{ marker = defaults.marker, binds = defaults.binds, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -124,7 +130,7 @@ package.preload['settings'] = function () return {
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
-local ui = { win = { 0, 0, 200, 200 }, mouse = { 0, 0 }, wheel = 0 };
+ui = { win = { 0, 0, 200, 200 }, mouse = { 0, 0 }, wheel = 0 };
 local frame;
 local depth = 0;
 local drawlist = {
@@ -160,10 +166,10 @@ local imgui = {
     InvisibleButton = function () end,
     IsItemActive = function () return ui.active; end, IsItemHovered = function () return true; end,
     GetMousePos = function () return ui.mouse[1], ui.mouse[2]; end,
-    GetIO = function () return { MouseWheel = ui.wheel }; end,
+    GetIO = function () return { MouseWheel = ui.wheel, WantTextInput = ui.typing or false }; end,
     GetWindowDrawList = function () return drawlist; end,
     TextWrapped = function (s) frame.text = s; end,
-    Text = function () end, Separator = function () end,
+    Text = function (s) table.insert(frame.texts, s); end, Separator = function () end,
     SliderFloat = function (label, v) if (ui.slide == label) then v[1] = 50; return true; end return false; end,
     SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
     RadioButton = function (label) return ui.click == label; end,
@@ -177,7 +183,7 @@ package.preload['imgui'] = function () return imgui; end
 
 local function present(seconds)
     clock = clock + (seconds or 1);
-    frame = {};
+    frame = { texts = {} };
     events.d3d_present();
     assert(depth == 0, 'unbalanced ImGui calls');
     return frame;
@@ -259,6 +265,39 @@ ui.click = 'Fill'; present(); ui.click = nil; f = present(); assert(f.fill == ni
 ui.click = 'Outline'; present(); ui.click = nil; f = present(); assert(f.fill == nil and f.line == nil);
 ui.slide = 'Marker size'; present(); ui.slide = nil; assert(saved.marker.size == 40, 'size is limited');
 assert(defaults.marker.shape == 'Arrow' and defaults.marker.fill_color[2] == 0.85, 'defaults are untouched');
+
+-- Key binds.
+local CTRL, M, N = 0x11, 0x4D, 0x4E;
+local function key_down(k, held)
+    local e = { wparam = k, lparam = held and 0x40000001 or 1, blocked = false };
+    events.key(e); pressed[k] = true; return e;
+end
+local function key_up(k) pressed[k] = nil; events.key({ wparam = k, lparam = -1073741823, blocked = false }); end
+local function bind(action, ...)
+    ui.click = 'Set##' .. action; present(); ui.click = nil;
+    for _, k in ipairs({ ... }) do key_down(k); end
+    for _, k in ipairs({ ... }) do key_up(k); end
+end
+local function shows(text)
+    for _, t in ipairs(present().texts) do if (t == text) then return true; end end
+    return false;
+end
+assert(shows('Show or hide: Not set'));
+bind('toggle', M, 0xA2); assert(shows('Show or hide: Ctrl + M'), 'recorded in any order, left Ctrl counts as Ctrl');
+bind('zoom_in', M); bind('zoom_out', M, N);
+assert(shows('Zoom in: M') and shows('Zoom out: M + N'));
+key_down(CTRL); assert(key_down(M).blocked); assert(not present().drawn, 'Ctrl + M hides the map');
+key_down(M, true); assert(not present().drawn, 'holding does not toggle again');
+key_up(M); key_down(M); assert(present().drawn); key_up(M); key_up(CTRL);
+local z = saved.zoom;
+key_down(M); near(saved.zoom, z * 1.15, 'M zooms in'); key_down(M, true); near(saved.zoom, z * 1.15 ^ 2, 'holding keeps zooming');
+key_down(N); near(saved.zoom, z * 1.15, 'M + N zooms out'); key_up(N); key_up(M);
+ui.chat = 0x11; assert(not key_down(M).blocked, 'ignored while typing'); key_up(M); ui.chat = 0; near(saved.zoom, z * 1.15);
+bind('zoom_out', M); assert(shows('Zoom in: Not set') and shows('Zoom out: M'), 'the same keys move to the new action');
+ui.click = 'Set##toggle'; present(); ui.click = nil; key_down(0x1B); key_up(0x1B);
+assert(shows('Show or hide: Ctrl + M'), 'Escape keeps the old bind');
+ui.click = 'Clear##toggle'; present(); ui.click = nil; assert(shows('Show or hide: Not set'));
+assert(#defaults.binds.zoom_out == 0, 'default binds are untouched');
 events.command({ command = '/cxi settings' });
 
 -- Window size, closing, commands.
