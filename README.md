@@ -32,7 +32,7 @@ It is written for Ashita 4.30.
 
 Controller binds work the same way and start out empty. Xbox (XInput) and other (DirectInput) controllers both work, except for the sticks. A bind only goes off when no other button is held, so it won't clash with macros. The button that completes a combination is kept from the game; the ones pressed before it are not.
 
-Each map, including each floor of a dungeon, remembers its own zoom. A map you have not zoomed yet starts at the last zoom you used. In the settings window you can instead have a new map match the previous one, so that the same distance in the game stays the same size on screen.
+Each map, including each floor of a dungeon, remembers its own zoom. A map you have not zoomed yet starts at the last zoom you used. In the settings window you can instead keep the same zoom number on every map, or match real distances. Matching changes the number a lot between towns and outdoor zones: the Buburimu Peninsula map covers four times the distance across that the Mhaura map does, so 1.4x becomes 5.6x.
 
 Settings are saved for each character.
 

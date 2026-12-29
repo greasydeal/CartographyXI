@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.14';
+addon.version   = '0.15';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -22,6 +22,11 @@ ffi.cdef[[ short __stdcall GetKeyState(int key); ]];
 local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
 local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
+local ZOOM_MODES = {
+    { key = 'saved', label = 'Use the zoom saved for that map' },
+    { key = 'same', label = 'Keep the same zoom number' },
+    { key = 'scale', label = 'Match real distances (the zoom number changes)' },
+};
 local ZOOM_PRESETS = { 1, 3, 5 };
 local SLIDER_MIN, SLIDER_MAX = 95, 160;
 local MIN_WINDOW = 150;
@@ -37,9 +42,9 @@ local defaults = T{
     visible = true,
     map_opacity = 0.8,
     background_opacity = 0.3,
-    zoom = 1.5, -- The last zoom used, for maps that have none of their own yet.
+    zoom = 1.5, -- The zoom of the last map shown.
     zooms = T{ }, -- Zoom of each map, by zone and floor.
-    match_zoom = false, -- Keep distances the same size on a new map, instead of using that map's own zoom.
+    zoom_mode = 'saved', -- How a new map gets its zoom. See ZOOM_MODES.
     pixels_per_yalm = 0, -- The size to match. 0 until a map has been shown.
     window = T{ x = 100, y = 100, w = 500, h = 500 },
     marker = T{
@@ -71,6 +76,12 @@ end
 local function own(s)
     for k, v in pairs(s) do
         s[k] = copy(v);
+    end
+
+    -- Version 0.14 had only two zoom modes.
+    if (s.match_zoom ~= nil) then
+        s.zoom_mode = s.match_zoom and 'scale' or s.zoom_mode;
+        s.match_zoom = nil;
     end
 
     -- Version 0.5 saved binds as lists, with none set by default. Keep the ones the player set.
@@ -125,16 +136,18 @@ local function remember_scale()
     end
 end
 
----Picks the zoom for the map being shown: its own last zoom, or one that matches the previous map.
+---Picks the zoom for the map being shown, in the way the player chose.
 local function restore_zoom()
     local entry = state.entry;
-    if (entry ~= nil and config.match_zoom and config.pixels_per_yalm > 0) then
+    if (entry ~= nil and config.zoom_mode == 'scale' and config.pixels_per_yalm > 0) then
         -- The stored size stays as it is, so a map that hits a zoom limit does not affect the ones after it.
         view.set_zoom(state.view, config.pixels_per_yalm / view.units_per_yalm(entry));
-        return;
+    else
+        local saved = entry ~= nil and config.zoom_mode == 'saved' and config.zooms[zoom_key(entry)];
+        view.set_zoom(state.view, saved or config.zoom);
+        remember_scale();
     end
-    view.set_zoom(state.view, entry ~= nil and config.zooms[zoom_key(entry)] or config.zoom);
-    remember_scale();
+    config.zoom = state.view.zoom;
 end
 
 local function say(text)
@@ -425,13 +438,11 @@ local function draw_settings()
 
         imgui.Separator();
         imgui.Text('Zoom when the map changes');
-        if (imgui.RadioButton('Use the zoom saved for that map', not config.match_zoom)) then
-            config.match_zoom = false;
-            queue_save();
-        end
-        if (imgui.RadioButton('Match the zoom of the previous map', config.match_zoom)) then
-            config.match_zoom = true;
-            queue_save();
+        for _, mode in ipairs(ZOOM_MODES) do
+            if (imgui.RadioButton(mode.label, config.zoom_mode == mode.key)) then
+                config.zoom_mode = mode.key;
+                queue_save();
+            end
         end
 
         imgui.Separator();
