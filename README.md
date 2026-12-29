@@ -2,7 +2,7 @@
 
 An [Ashita v4](https://www.ashitaxi.com/) addon for Final Fantasy XI. It shows the map of your current zone, with your position and facing, in a window you can resize, zoom and make see-through.
 
-Maps come from the game's own files, so there is nothing else to download. If you use XIPivot, its replacement maps are used in the order you set there. The addon only reads from the game; it changes nothing and sends nothing.
+Maps come from the game's own files, so there is nothing else to download. If you use XIPivot, its replacement maps are used in the order you set there. You can switch to the original maps for everything in the settings window, or for a single map in the list above it. The addon only reads from the game; it changes nothing and sends nothing.
 
 **Status:** the map and your position work in the game.
 
@@ -24,7 +24,7 @@ It is written for Ashita 4.30.
 | **Follow me** | Keep the map centered on you |
 | **Show whole map** | Fit the full map in the window |
 | Left-drag the map | Look around (stops following you) |
-| **Settings** button, or `/cxi settings` | Open the settings window: background opacity, window size, player marker (shape, size, fill, outline), key and controller binds, reset |
+| **Settings** button, or `/cxi settings` | Open the settings window: background opacity, window size, map images, zoom on new maps, player marker (shape, size, fill, outline), key and controller binds, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 

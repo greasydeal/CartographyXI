@@ -170,9 +170,9 @@ local function read_directly(path)
 end
 
 ---Reads and checks a map file. If an overlay's file can't be used, falls back to the game's own.
-local function read_map(path)
+local function read_map(path, use_overlays)
     local err = nil;
-    for _, read in ipairs({ read_with_overlays, read_directly }) do
+    for _, read in ipairs(use_overlays and { read_with_overlays, read_directly } or { read_directly }) do
         local data = read(path);
         if (data ~= nil) then
             local h;
@@ -188,15 +188,15 @@ local function read_map(path)
     return nil, nil, ('Could not read %s: %s.'):format(path, err);
 end
 
----Loads a DAT by its file id. Returns { texture, id }, or nil and a message. Free it with mapimage.release.
-function mapimage.load(dat)
+---Loads a DAT by its file id, from XIPivot's overlays or only from the game's own files. Returns { texture, id }, or nil and a message. Free it with mapimage.release.
+function mapimage.load(dat, use_overlays)
     -- The path can come back padded with null characters, which would cut messages short.
     local path = (AshitaCore:GetResourceManager():GetFilePath(dat) or ''):match('^%Z*');
     if (path == '') then
         return nil, ('The game has no file for map %d.'):format(dat);
     end
 
-    local data, h, err = read_map(path);
+    local data, h, err = read_map(path, use_overlays);
     if (data == nil) then
         return nil, err;
     end

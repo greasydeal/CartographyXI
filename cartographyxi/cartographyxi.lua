@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.16';
+addon.version   = '0.17';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -27,6 +27,10 @@ local ZOOM_MODES = {
     { key = 'same', label = 'Keep the same zoom number' },
     { key = 'scale', label = 'Match real distances (the zoom number changes)' },
 };
+local MAP_SOURCES = {
+    { key = 'pivot', label = 'XIPivot' },
+    { key = 'game', label = 'Original' },
+};
 local ZOOM_PRESETS = { 1, 3, 5 };
 local SLIDER_MIN, SLIDER_MAX = 95, 160;
 local MIN_WINDOW = 150;
@@ -45,6 +49,8 @@ local defaults = T{
     zoom = 1.5, -- The zoom of the last map shown.
     zooms = T{ }, -- Zoom of each map, by zone and floor.
     zoom_mode = 'saved', -- How a new map gets its zoom. See ZOOM_MODES.
+    map_source = 'pivot', -- Where map images come from. See MAP_SOURCES.
+    map_sources = T{ }, -- Maps with a choice of their own, by zone and floor.
     pixels_per_yalm = 0, -- The size to match. 0 until a map has been shown.
     window = T{ x = 100, y = 100, w = 500, h = 500 },
     marker = T{
@@ -125,7 +131,7 @@ local state = {
     view = view.new(config.zoom),
 };
 
-local function zoom_key(entry)
+local function map_id(entry)
     return ('%d_%d'):format(entry.zone, entry.floor);
 end
 
@@ -143,7 +149,7 @@ local function restore_zoom()
         -- The stored size stays as it is, so a map that hits a zoom limit does not affect the ones after it.
         view.set_zoom(state.view, config.pixels_per_yalm / view.units_per_yalm(entry));
     else
-        local saved = entry ~= nil and config.zoom_mode == 'saved' and config.zooms[zoom_key(entry)];
+        local saved = entry ~= nil and config.zoom_mode == 'saved' and config.zooms[map_id(entry)];
         view.set_zoom(state.view, saved or config.zoom);
         remember_scale();
     end
@@ -173,7 +179,7 @@ end
 local function remember_zoom()
     config.zoom = state.view.zoom;
     if (state.entry ~= nil) then
-        config.zooms[zoom_key(state.entry)] = state.view.zoom;
+        config.zooms[map_id(state.entry)] = state.view.zoom;
     end
     remember_scale();
     queue_save();
@@ -192,9 +198,18 @@ end
 ---Swaps to another map. Must run before the window is drawn: a texture already queued for drawing can't be freed.
 local function set_map(entry, image, message)
     mapimage.release(state.image);
+    local same_map = entry ~= nil and entry == state.entry;
     state.entry, state.image, state.message = entry, image, message;
-    state.find_player = true;
-    restore_zoom();
+    if (not same_map) then
+        state.find_player = true;
+        restore_zoom();
+    end
+end
+
+---Loads the image of the current map again on the next frame, without moving the view.
+local function reload_image()
+    state.map_key = nil;
+    state.next_check = 0;
 end
 
 ---Loads the right map when the zone or floor changes.
@@ -222,8 +237,9 @@ local function update_map(player)
         return;
     end
 
-    local image, err = mapimage.load(entry.dat);
-    set_map(image ~= nil and entry or nil, image, err);
+    local source = config.map_sources[map_id(entry)] or config.map_source;
+    local image, err = mapimage.load(entry.dat, source == 'pivot');
+    set_map(entry, image, err);
 end
 
 local function opacity_slider(label, key, format)
@@ -332,6 +348,41 @@ local function draw_whole_map()
     end
 end
 
+local function source_label(key)
+    for _, source in ipairs(MAP_SOURCES) do
+        if (source.key == key) then
+            return source.label;
+        end
+    end
+    return key;
+end
+
+---Returns the text for a map's own choice of image. Without one, it follows the settings window.
+local function map_source_text(choice)
+    return choice ~= nil and source_label(choice) or ('Default (%s)'):format(source_label(config.map_source));
+end
+
+---Lets the player pick the image for just the map being shown.
+local function draw_map_source()
+    local id = map_id(state.entry);
+    local current = config.map_sources[id];
+    if (not imgui.BeginCombo('##map_source', 'Map: ' .. map_source_text(current))) then
+        return;
+    end
+    local function option(choice)
+        if (imgui.Selectable(map_source_text(choice), current == choice) and current ~= choice) then
+            config.map_sources[id] = choice;
+            queue_save();
+            reload_image();
+        end
+    end
+    option(nil);
+    for _, source in ipairs(MAP_SOURCES) do
+        option(source.key);
+    end
+    imgui.EndCombo();
+end
+
 ---Returns the reminder of how to close the map, or nil when nothing is bound to it.
 local function close_hint()
     local names = {};
@@ -356,19 +407,23 @@ local function draw_toolbar(width)
     end
 
     local settings_width = button_width('Settings');
-    local first_row = true;
-    local right = width - settings_width - gap; -- Where the current row has to end.
-    local used = 0;
+    local right, used = width, 0; -- Where the current row has to end, and how much of it is taken.
+    local right_item = nil;
+
+    ---Keeps the right end of the current row for one item, which is drawn once the row is full.
+    local function reserve_right(item_width, draw)
+        right = width - item_width - gap;
+        right_item = function ()
+            imgui.SameLine(width - item_width);
+            draw();
+        end
+    end
 
     local function end_row()
-        if (first_row) then
-            imgui.SameLine(width - settings_width);
-            if (imgui.Button('Settings', { settings_width, 0 })) then
-                state.settings_open[1] = not state.settings_open[1];
-            end
-            first_row, right = false, width;
+        if (right_item ~= nil) then
+            right_item();
         end
-        used = 0;
+        right_item, right, used = nil, width, 0;
     end
 
     ---Makes room for the next control, on this row if it fits.
@@ -382,6 +437,12 @@ local function draw_toolbar(width)
         end
         used = item_width;
     end
+
+    reserve_right(settings_width, function ()
+        if (imgui.Button('Settings', { settings_width, 0 })) then
+            state.settings_open[1] = not state.settings_open[1];
+        end
+    end);
 
     -- The two sliders share the space that the zoom buttons leave.
     local presets_width = 0;
@@ -405,19 +466,31 @@ local function draw_toolbar(width)
     opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
     end_row();
 
-    place(imgui.GetFrameHeight() + style.ItemInnerSpacing.x + text_width('Follow me'));
+    -- The reminder goes under Settings, or on a line of its own when the window is too narrow.
+    local hint = close_hint();
+    local hint_width = hint ~= nil and text_width(hint) or 0;
+    local follow_width = imgui.GetFrameHeight() + style.ItemInnerSpacing.x + text_width('Follow me');
+    local hint_fits = follow_width + gap + hint_width <= width;
+    if (hint ~= nil and hint_fits) then
+        reserve_right(hint_width, function () imgui.TextUnformatted(hint); end);
+    end
+
+    place(follow_width);
     draw_follow();
     place(button_width('Show whole map'));
     draw_whole_map();
+    if (state.entry ~= nil) then
+        -- Wide enough for the longest choice and the combo box's arrow.
+        local combo = math.min(width, text_width('Map: Default (Original)') + style.FramePadding.x * 2 + imgui.GetFrameHeight());
+        place(combo);
+        imgui.SetNextItemWidth(combo);
+        draw_map_source();
+    end
 
-    local hint = close_hint();
-    if (hint ~= nil) then
-        local x = math.max(0, width - text_width(hint));
-        if (x >= used + gap) then
-            imgui.SameLine(x);
-        else
-            imgui.SetCursorPosX(x);
-        end
+    end_row();
+
+    if (hint ~= nil and not hint_fits) then
+        imgui.SetCursorPosX(math.max(0, width - hint_width));
         imgui.TextUnformatted(hint);
     end
 end
@@ -435,6 +508,19 @@ local function draw_settings()
         imgui.Text('Window size');
         size_slider('Width', 'w');
         size_slider('Height', 'h');
+
+        imgui.Separator();
+        imgui.Text('Map images');
+        for i, source in ipairs(MAP_SOURCES) do
+            if (i > 1) then
+                imgui.SameLine();
+            end
+            if (imgui.RadioButton(source.label, config.map_source == source.key)) then
+                config.map_source = source.key;
+                queue_save();
+                reload_image();
+            end
+        end
 
         imgui.Separator();
         imgui.Text('Zoom when the map changes');
@@ -595,6 +681,7 @@ settings.register('settings', 'cartographyxi_settings', function (s)
         config = own(s);
         binds = { keys = load_binds('keys'), buttons = load_binds('buttons') };
         restore_zoom();
+        reload_image();
         state.place_window = true;
     end
 end);

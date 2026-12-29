@@ -138,7 +138,7 @@ package.preload['settings'] = function () return {
         for k, v in pairs(d) do saved[k] = v; end
         return saved;
     end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ zooms = {}, zoom_mode = 'saved', pixels_per_yalm = 0, marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    reset = function () on_settings(T{ zooms = {}, map_source = 'pivot', map_sources = {}, zoom_mode = 'saved', pixels_per_yalm = 0, marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -202,6 +202,9 @@ local imgui = {
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
+    BeginCombo = function (_, text) item('combo'); frame.combo = text; if (ui.combo) then depth = depth + 1; end return ui.combo; end,
+    EndCombo = function () depth = depth - 1; end,
+    Selectable = function (label) return ui.pick == label; end,
     Checkbox = function (label, v)
         item(label);
         if (label == 'Follow me') then frame.follow = v[1]; end
@@ -290,8 +293,8 @@ local before = saves; present(3); assert(saves == before + 1); present(3); asser
 -- Changing zone and floor swaps the map and frees the old one.
 me.zoning = 1; assert(not present().drawn); me.zoning = 0;
 me.zone, floor_now = 101, 1; f = present();
-assert(f.image.id == 1001 and alive == 1);
-t = fake_textures[2]; assert(t.bits[8] == 65 and t.bits[24] == 66, 'compressed colors are copied');
+t = fake_textures[#fake_textures]; assert(f.image.id == t.addr and alive == 1);
+assert(t.bits[8] == 65 and t.bits[24] == 66, 'compressed colors are copied');
 assert(t.bits[0] == 255 and t.bits[7] == 255 and t.bits[16] == 255, 'and made solid');
 floor_now = 2; f = present(); assert(f.image == nil and not f.text:find('%z') and f.text:find('cut short') and alive == 0);
 floor_now = 9; f = present(); assert(f.text:find('no map for this area'));
@@ -406,7 +409,26 @@ local hd, hd_f = reload(header(8, 8, 24, 0x0A) .. ('\9'):rep(8 * 8 * 3));
 assert(hd.w == 8 and hd.bits[0] == 9, 'the overlay image is used');
 near(hd_f.image.b[1] - hd_f.image.a[1], before_f.image.b[1] - before_f.image.a[1], 'at the same size on screen');
 assert(reload('broken').w == 2, 'a broken overlay falls back to the game file');
-assert(closed > 0); reload(nil);
+assert(closed > 0);
+
+-- The original map can be picked for every map, or for one map only.
+hd = header(8, 8, 24, 0x0A) .. ('\9'):rep(8 * 8 * 3);
+local function width() present(); return fake_textures[#fake_textures].w; end
+local function pick(label) ui.combo, ui.pick = true, label; present(); ui.combo, ui.pick = nil, nil; return width(); end
+reload(hd); f = present(); assert(f.combo == 'Map: Default (XIPivot)');
+if (f.follow) then ui.click = 'Follow me'; present(); ui.click = nil; end
+ui.active, ui.mouse = true, { 0, 0 }; present(); ui.mouse = { 25, 0 }; present(); ui.active = false;
+local seen = present().image.a[1];
+assert(pick('Original') == 2); f = present(); assert(f.combo == 'Map: Original'); near(f.image.a[1], seen, 'the view stays put');
+assert(saved.map_sources['100_0'] == 'game');
+events.command({ command = '/cxi settings' });
+ui.click = 'Original'; present(); ui.click = nil;
+assert(pick('XIPivot') == 8, 'a map keeps its own choice over the global one');
+assert(pick('Default (Original)') == 2 and saved.map_sources['100_0'] == nil, 'and can follow the global one again');
+ui.click = 'XIPivot'; present(); ui.click = nil; assert(width() == 8, 'the global choice applies at once');
+events.command({ command = '/cxi settings' });
+ui.click = 'Follow me'; present(); ui.click = nil;
+assert(alive == 1); reload(nil);
 
 -- The controls above the map fit the window, wrapping onto more rows when it is narrow.
 present(); ui.win[3] = 500; f = present();
@@ -427,6 +449,7 @@ near(f.hint_x, 500 - 16 * 7, 'under Settings, on the right');
 assert(hint('17,77', '1005,1015').hint == 'Press Ctrl + M or Back + Y to close');
 assert(hint('', '1005').hint == 'Press Back to close');
 assert(hint('', '').hint == nil, 'nothing bound, nothing shown');
+assert(f.rows[2] == 'Follow me Show whole map' or f.rows[2] == 'Follow me Show whole map combo');
 hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line in a narrow window');
 
 -- Each map, and each floor of it, remembers its own zoom.
