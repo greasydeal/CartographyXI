@@ -179,7 +179,9 @@ local imgui = {
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
-    Checkbox = function (label, v) if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
+    Checkbox = function (label, v)
+        if (label == 'Follow me') then frame.follow = v[1]; end
+        if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
     Button = function (label)
         if (label == 'Settings') then frame.settings_x = frame.at; end
         if (label == '3x') then frame.presets = true; end
@@ -212,6 +214,13 @@ local ax, ay = view.screen_to_map(v, area, 200, 150);
 near(ax, bx, 'zoom keeps x under the cursor'); near(ay, by, 'zoom keeps y under the cursor');
 view.zoom_at(v, area, 100, 200, 150);
 near(v.zoom, view.MAX_ZOOM, 'zoom limit');
+
+-- Following keeps the player centered, unless the whole map is in view.
+v = view.new(2);
+view.follow(v, area, 200, 300); near(v.x, 200); near(v.y, 300);
+view.follow(v, area, 5, 510); near(v.x, 5, 'also near an edge'); near(v.y, 510);
+view.fit(v, area); view.follow(v, area, 5, 510);
+near(v.x, 256, 'the whole map is centered'); near(v.y, 256); assert(v.follow);
 
 dofile('cartographyxi/cartographyxi.lua');
 events.load();
@@ -364,6 +373,25 @@ f = present(); near(f.settings_x, ui.win[3] - (8 * 7 + 8), 'Settings hugs the ri
 ui.win[3] = 260; f = present(); assert(f.presets and f.slider < 160 and f.slider >= 50, 'the slider shrinks');
 ui.win[3] = 150; f = present(); assert(not f.presets and f.slider >= 50, 'the zoom buttons go when there is no room');
 near(f.settings_x, 150 - 64, 'Settings stays');
+
+-- Only the checkbox and dragging turn following off.
+saved.marker.shape, saved.marker.size = 'Arrow', 9;
+saved.marker.fill = true;
+ui.win[3], ui.win[4] = 500, 500; me.x, me.y = 20, 30;
+if (not present().follow) then ui.click = 'Follow me'; present(); ui.click = nil; end
+local function following() return present().follow; end
+assert(following());
+ui.click = 'Show whole map'; present(); ui.click = nil; assert(following(), 'whole map');
+ui.click = '5x'; present(); ui.click = nil; assert(following(), 'zoom buttons');
+ui.wheel, ui.mouse = 1, { 10, 10 }; present(); ui.wheel = 0; assert(following(), 'mouse wheel');
+f = present(); near(f.arrow[1][1], ui.win[1] + 250 + 9, 'zoomed in on the player');
+ui.active = true; ui.mouse = { 50, 50 }; present(); ui.active = false; assert(following(), 'a plain click');
+ui.active = true; ui.mouse = { 50, 50 }; present(); ui.mouse = { 60, 50 }; present(); ui.active = false; assert(not following(), 'dragging');
+me.zone, floor_now = 100, 0; present(); assert(not following(), 'changing zone leaves it off');
+f = present(); assert(f.arrow, 'but starts at the player');
+ui.click = 'Follow me'; present(); ui.click = nil; assert(following());
+me.zone, floor_now = 101, 1; present(); assert(following(), 'changing zone leaves it on');
+me.x, me.y = 0, 0;
 
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);

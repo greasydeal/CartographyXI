@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.9';
+addon.version   = '0.10';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -102,6 +102,7 @@ local state = {
     next_check = 0,
     save_at = nil,
     place_window = true,
+    find_player = true,
     mouse = nil,
     area = nil,
     settings_open = { false },
@@ -144,7 +145,7 @@ end
 local function set_map(entry, image, message)
     mapimage.release(state.image);
     state.entry, state.image, state.message = entry, image, message;
-    state.view.follow = true;
+    state.find_player = true;
 end
 
 ---Loads the right map when the zone or floor changes.
@@ -424,8 +425,10 @@ local function draw_map(area, player)
     local px, py;
     if (player ~= nil and player.zone == state.entry.zone) then
         px, py = view.world_to_map(state.entry, player.x, player.y);
-        if (v.follow) then
-            view.center_on(v, px, py);
+        -- A new map starts at the player even when not following, as the old position means nothing on it.
+        if (v.follow or state.find_player) then
+            view.follow(v, area, px, py);
+            state.find_player = false;
         end
     end
 

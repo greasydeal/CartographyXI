@@ -70,9 +70,17 @@ function view.zoom_at(v, area, notches, sx, sy)
     end
 end
 
----Shows the whole map in the window.
+---Keeps the player in the middle, or centers the map itself while all of it fits in the window.
+function view.follow(v, area, x, y)
+    local size = view.MAP_SIZE;
+    if (size * v.zoom <= math.min(area.w, area.h) + 0.5) then
+        x, y = size / 2, size / 2;
+    end
+    view.center_on(v, x, y);
+end
+
+---Shows the whole map in the window. Following stays on, so zooming back in goes to the player.
 function view.fit(v, area)
-    v.follow = false;
     view.set_zoom(v, math.min(area.w, area.h) / view.MAP_SIZE);
     view.center_on(v, view.MAP_SIZE / 2, view.MAP_SIZE / 2);
 end
