@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.3';
+addon.version   = '0.4';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -16,7 +16,7 @@ local view = require 'view';
 
 local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
-local ARROW_SIZE = 9;
+local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
 local MIN_WINDOW = 150;
 
 local defaults = T{
@@ -25,9 +25,38 @@ local defaults = T{
     background_opacity = 0.3,
     zoom = 1.5,
     window = T{ x = 100, y = 100, w = 500, h = 500 },
+    marker = T{
+        shape = 'Arrow',
+        size = 9,
+        fill = true,
+        fill_color = T{ 1.0, 0.85, 0.1, 1.0 },
+        outline = true,
+        outline_color = T{ 0.0, 0.0, 0.0, 1.0 },
+        outline_width = 2,
+    },
 };
 
-local config = settings.load(defaults);
+local function copy(value)
+    if (type(value) ~= 'table') then
+        return value;
+    end
+    local result = T{ };
+    for k, v in pairs(value) do
+        result[k] = copy(v);
+    end
+    return result;
+end
+
+---Gives settings their own nested tables. Settings files from older versions borrow the missing ones from
+---the defaults, so changing a setting would change its default too.
+local function own(s)
+    for k, v in pairs(s) do
+        s[k] = copy(v);
+    end
+    return s;
+end
+
+local config = own(settings.load(defaults));
 
 local state = {
     ready = false,
@@ -106,6 +135,45 @@ local function size_slider(label, key)
     end
 end
 
+---A checkbox with a color swatch beside it. Clicking the swatch opens a color picker.
+local function color_setting(label, key)
+    local marker = config.marker;
+    local on = { marker[key] };
+    if (imgui.Checkbox(label, on)) then
+        marker[key] = on[1];
+        queue_save();
+    end
+    imgui.SameLine();
+    if (imgui.ColorEdit4(label .. ' color', marker[key .. '_color'], ImGuiColorEditFlags_NoInputs)) then
+        queue_save();
+    end
+end
+
+local function marker_slider(label, key, low, high)
+    local value = { config.marker[key] };
+    if (imgui.SliderInt(label, value, low, high)) then
+        config.marker[key] = math.max(low, math.min(high, value[1]));
+        queue_save();
+    end
+end
+
+local function draw_marker_settings()
+    imgui.Text('Player marker');
+    for i, shape in ipairs(SHAPES) do
+        if (i > 1) then
+            imgui.SameLine();
+        end
+        if (imgui.RadioButton(shape, config.marker.shape == shape)) then
+            config.marker.shape = shape;
+            queue_save();
+        end
+    end
+    marker_slider('Marker size', 'size', 3, 40);
+    color_setting('Fill', 'fill');
+    color_setting('Outline', 'outline');
+    marker_slider('Outline width', 'outline_width', 1, 10);
+end
+
 ---Draws the separate settings window.
 local function draw_settings()
     if (not state.settings_open[1]) then
@@ -140,6 +208,9 @@ local function draw_settings()
         end
 
         imgui.Separator();
+        draw_marker_settings();
+
+        imgui.Separator();
         if (imgui.Button('Reset to defaults')) then
             -- Raises the settings event below, which swaps in the new settings.
             settings.reset();
@@ -169,6 +240,34 @@ local function handle_mouse(area)
     end
 end
 
+local function to_color(c)
+    local function byte(v)
+        return math.floor(math.max(0, math.min(1, v)) * 255 + 0.5);
+    end
+    return imgui.col32(byte(c[4]), byte(c[1]), byte(c[2]), byte(c[3]));
+end
+
+---Draws the player marker. Only the arrow turns with the player.
+local function draw_marker(draw, x, y, yaw)
+    local m = config.marker;
+    local fill = m.fill and to_color(m.fill_color) or nil;
+    local line = m.outline and to_color(m.outline_color) or nil;
+    local size, width = m.size, m.outline_width;
+
+    if (m.shape == 'Circle') then
+        if (fill) then draw:AddCircleFilled({ x, y }, size, fill); end
+        if (line) then draw:AddCircle({ x, y }, size, line, 0, width); end
+    elseif (m.shape == 'Square' or m.shape == 'Diamond') then
+        local a, b, c, d = view.quad(x, y, size, m.shape == 'Diamond');
+        if (fill) then draw:AddQuadFilled(a, b, c, d, fill); end
+        if (line) then draw:AddQuad(a, b, c, d, line, width); end
+    else
+        local a, b, c = view.arrow(x, y, yaw, size);
+        if (fill) then draw:AddTriangleFilled(a, b, c, fill); end
+        if (line) then draw:AddTriangle(a, b, c, line, width); end
+    end
+end
+
 local function draw_map(area, player)
     local draw = imgui.GetWindowDrawList();
     local v = state.view;
@@ -189,10 +288,7 @@ local function draw_map(area, player)
 
     if (px ~= nil) then
         local sx, sy = view.map_to_screen(v, area, px, py);
-        local a, b, c = view.arrow(sx, sy, player.yaw, ARROW_SIZE + 3);
-        draw:AddTriangleFilled(a, b, c, imgui.col32(255, 0, 0, 0));
-        a, b, c = view.arrow(sx, sy, player.yaw, ARROW_SIZE);
-        draw:AddTriangleFilled(a, b, c, imgui.col32(255, 255, 217, 26));
+        draw_marker(draw, sx, sy, player.yaw);
     end
 
     draw:PopClipRect();
@@ -253,7 +349,7 @@ end
 
 settings.register('settings', 'cartographyxi_settings', function (s)
     if (s ~= nil) then
-        config = s;
+        config = own(s);
         state.view.zoom = view.new(config.zoom).zoom;
         state.place_window = true;
     end

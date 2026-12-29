@@ -108,10 +108,15 @@ package.preload['common'] = function () return {}; end
 package.preload['chat'] = function ()
     return { header = function (s) return { append = function (_, m) return s .. m; end }; end, message = function (s) return s; end };
 end
-local saved, on_settings;
+local saved, on_settings, defaults;
 package.preload['settings'] = function () return {
-    load = function (d) saved = d; return d; end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    load = function (d)
+        -- Like a settings file from before markers existed: the marker table is shared with the defaults.
+        defaults, saved = d, {};
+        for k, v in pairs(d) do saved[k] = v; end
+        return saved;
+    end, save = function () saves = saves + 1; end,
+    reset = function () on_settings(T{ marker = defaults.marker, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -128,7 +133,12 @@ local drawlist = {
         for _, t in ipairs(fake_textures) do assert(t.addr ~= id or not t.freed, 'drew a freed texture'); end
         frame.image = { id = id, a = a, b = b, col = col };
     end,
-    AddTriangleFilled = function (_, a, b, c) frame.arrow = { a, b, c }; end,
+    AddTriangleFilled = function (_, a, b, c, col) frame.arrow, frame.fill = { a, b, c }, col; end,
+    AddTriangle = function (_, _, _, _, col, width) frame.line, frame.width = col, width; end,
+    AddCircleFilled = function (_, _, r, col) frame.circle, frame.fill = r, col; end,
+    AddCircle = function (_, _, _, col, _, width) frame.line, frame.width = col, width; end,
+    AddQuadFilled = function (_, a, _, _, _, col) frame.quad, frame.fill = a, col; end,
+    AddQuad = function (_, _, _, _, _, col, width) frame.line, frame.width = col, width; end,
 };
 local imgui = {
     SetNextWindowPos = function (p) ui.win[1], ui.win[2] = p[1], p[2]; end,
@@ -156,6 +166,9 @@ local imgui = {
     Text = function () end, Separator = function () end,
     SliderFloat = function (label, v) if (ui.slide == label) then v[1] = 50; return true; end return false; end,
     SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
+    RadioButton = function (label) return ui.click == label; end,
+    SameLine = function () end,
+    ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
     Checkbox = function (label, v) if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
     Button = function (label) return ui.click == label; end,
     col32 = function (a, r, g, b) return bit.bor(bit.lshift(a, 24), bit.lshift(b, 16), bit.lshift(g, 8), r); end,
@@ -232,6 +245,22 @@ floor_now = 2; f = present(); assert(f.image == nil and not f.text:find('%z') an
 floor_now = 9; f = present(); assert(f.text:find('no map for this area'));
 floor_now = 1; f = present(); assert(f.image ~= nil and alive == 1);
 
+-- Player marker.
+local red, black = 0xFF0000FF, 0xFF000000;
+local function same(a, b) return bit.tobit(a) == bit.tobit(b); end
+assert(same(f.line, black) and f.width == 2, 'outlined by default');
+events.command({ command = '/cxi settings' });
+ui.slide = 'Fill color'; present(); ui.slide = nil; f = present(); assert(same(f.fill, red), 'fill color');
+ui.slide = 'Outline color'; present(); ui.slide = nil; f = present(); assert(same(f.line, red), 'outline color');
+ui.click = 'Circle'; present(); f = present(); assert(f.circle == 9 and not f.arrow);
+ui.click = 'Square'; present(); f = present(); assert(f.quad);
+ui.click = 'Diamond'; present(); f = present(); assert(f.quad);
+ui.click = 'Fill'; present(); ui.click = nil; f = present(); assert(f.fill == nil and f.line, 'outline only');
+ui.click = 'Outline'; present(); ui.click = nil; f = present(); assert(f.fill == nil and f.line == nil);
+ui.slide = 'Marker size'; present(); ui.slide = nil; assert(saved.marker.size == 40, 'size is limited');
+assert(defaults.marker.shape == 'Arrow' and defaults.marker.fill_color[2] == 0.85, 'defaults are untouched');
+events.command({ command = '/cxi settings' });
+
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
 ui.close = true; present(); ui.close = false; assert(not present().drawn);
@@ -243,6 +272,7 @@ events.command({ command = '/cxi' }); events.command({ command = '/cxi settings'
 f = present(); assert(f.settings and not f.drawn, 'settings open while the map is hidden');
 ui.click = 'Reset to defaults'; present(); ui.click = nil; f = present();
 assert(f.drawn and f.bg == 0.3 and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
+assert(f.arrow and f.line, 'default marker is back');
 events.unload(); assert(alive == 0, 'textures freed on unload');
 
 -- A game update that moves the data gives a message, not a crash.

@@ -87,4 +87,13 @@ function view.arrow(sx, sy, yaw, size)
     return point(size, 0), point(-size * 0.7, size * 0.65), point(-size * 0.7, -size * 0.65);
 end
 
+---Returns the four corners of a square, or of a diamond, around a screen position.
+function view.quad(sx, sy, size, diamond)
+    if (diamond) then
+        return { sx, sy - size }, { sx + size, sy }, { sx, sy + size }, { sx - size, sy };
+    end
+    local s = size * 0.8;
+    return { sx - s, sy - s }, { sx + s, sy - s }, { sx + s, sy + s }, { sx - s, sy + s };
+end
+
 return view;
