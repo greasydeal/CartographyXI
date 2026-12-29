@@ -175,7 +175,9 @@ local imgui = {
     SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
     RadioButton = function (label) return ui.click == label; end,
     SameLine = function (x) frame.at = x; end,
-    GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 } }; end,
+    GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 }, ItemInnerSpacing = { x = 4 } }; end,
+    GetFrameHeight = function () return 21; end, SetCursorPosX = function (x) frame.at, frame.wrapped = x, true; end,
+    TextUnformatted = function (s) frame.hint, frame.hint_x = s, frame.at; end,
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
@@ -373,6 +375,19 @@ f = present(); near(f.settings_x, ui.win[3] - (8 * 7 + 8), 'Settings hugs the ri
 ui.win[3] = 260; f = present(); assert(f.presets and f.slider < 160 and f.slider >= 50, 'the slider shrinks');
 ui.win[3] = 150; f = present(); assert(not f.presets and f.slider >= 50, 'the zoom buttons go when there is no room');
 near(f.settings_x, 150 - 64, 'Settings stays');
+
+-- The reminder of how to close the map.
+local function hint(keys, buttons)
+    saved.keys.toggle, saved.buttons.toggle = keys, buttons;
+    on_settings(saved); ui.win[3] = 500;
+    present(0); ui.win[3] = 500; return present(0);
+end
+f = hint('77', ''); assert(f.hint == 'Press M to close' and not f.wrapped);
+near(f.hint_x, 500 - 16 * 7, 'under Settings, on the right');
+assert(hint('17,77', '1005,1015').hint == 'Press Ctrl + M or Back + Y to close');
+assert(hint('', '1005').hint == 'Press Back to close');
+assert(hint('', '').hint == nil, 'nothing bound, nothing shown');
+hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line in a narrow window');
 
 -- Only the checkbox and dragging turn following off.
 saved.marker.shape, saved.marker.size = 'Arrow', 9;

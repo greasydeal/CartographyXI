@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.10';
+addon.version   = '0.11';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -295,6 +295,17 @@ local function draw_whole_map()
     end
 end
 
+---Returns the reminder of how to close the map, or nil when nothing is bound to it.
+local function close_hint()
+    local names = {};
+    for _, kind in ipairs({ 'keys', 'buttons' }) do
+        if (#binds[kind].toggle > 0) then
+            table.insert(names, keybinds.describe(binds[kind].toggle));
+        end
+    end
+    return #names > 0 and ('Press %s to close'):format(table.concat(names, ' or ')) or nil;
+end
+
 ---Draws the controls above the map: Settings on the right, everything else on the left.
 local function draw_toolbar(width)
     local style = imgui.GetStyle();
@@ -327,6 +338,20 @@ local function draw_toolbar(width)
     draw_follow();
     imgui.SameLine();
     draw_whole_map();
+
+    local hint = close_hint();
+    if (hint ~= nil) then
+        local left = imgui.GetFrameHeight() + style.ItemInnerSpacing.x + (imgui.CalcTextSize('Follow me'))
+            + gap + button_width('Show whole map') + gap;
+        local x = math.max(0, width - (imgui.CalcTextSize(hint)));
+        -- Right-aligned under Settings, or on a line of its own when the window is too narrow.
+        if (x >= left) then
+            imgui.SameLine(x);
+        else
+            imgui.SetCursorPosX(x);
+        end
+        imgui.TextUnformatted(hint);
+    end
 end
 
 ---Draws the separate settings window.
