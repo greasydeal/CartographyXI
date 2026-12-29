@@ -2,7 +2,7 @@
 
 An [Ashita v4](https://www.ashitaxi.com/) addon for Final Fantasy XI. It shows the map of your current zone, with your position and facing, in a window you can resize, zoom and make see-through.
 
-Maps come from the game's own files, so there is nothing else to download. The addon only reads from the game; it changes nothing and sends nothing.
+Maps come from the game's own files, so there is nothing else to download. If you use XIPivot, its replacement maps are used in the order you set there. The addon only reads from the game; it changes nothing and sends nothing.
 
 **Status:** the map and your position work in the game.
 

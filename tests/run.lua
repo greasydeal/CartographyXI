@@ -33,13 +33,24 @@ package.preload['d3d8'] = function ()
 end
 -- The addon casts textures and functions to native types; translate the fakes instead.
 local floor_now, floor_args = 0, nil;
+local files, current_dat, overlay, opened, closed;
 local ui;
 local pressed = {};
 package.loaded['ffi'] = setmetatable({ C = setmetatable({
     GetKeyState = function (k) return pressed[k] and -32768 or 0; end,
+    -- Like XIPivot: swaps the file only when the path looks the way the game writes it.
+    CreateFileA = function (path)
+        opened = path;
+        if (not path:find('//ROM/17/42.DAT', 1, true)) then return nil; end
+        return { data = overlay or files[current_dat] };
+    end,
+    GetFileSize = function (f) return #f.data; end,
+    ReadFile = function (f, buffer, size, count) ffi.copy(buffer, f.data, size); count[0] = size; return 1; end,
+    CloseHandle = function () closed = (closed or 0) + 1; end,
 }, { __index = ffi.C }) }, { __index = ffi });
 ffi.cast = function (ct, v)
     if (type(v) == 'table') then return v.addr; end
+    if (ct == 'void*' and v == -1) then return false; end
     if (ct == 'cxi_get_floor_f') then
         return function (_, x, height, y) floor_args = { x, height, y }; return floor_now; end;
     end
@@ -69,12 +80,15 @@ local function header(w, h, bits, kind)
 end
 local palette = { '\0\0\0\0', '\10\20\30\128' };
 for i = 3, 256 do palette[i] = '\0\0\0\0'; end
-local files = {
+files = {
     [5313] = header(2, 2, 8, 0x0A) .. table.concat(palette) .. '\1\0\0\0',     -- bottom left pixel set
     [53297] = header(8, 4, 0, 0x44585433) .. ('\0'):rep(8) .. ('A'):rep(16) .. ('B'):rep(16),
     [54298] = header(2, 2, 24, 0x0A) .. '\1\2\3',                              -- cut short
 };
-local tmp = os.tmpname();
+-- The game's own file, at a path that ends like a real one.
+local folder = os.tmpname(); os.remove(folder);
+os.execute('mkdir -p ' .. folder .. '/ROM/17');
+local tmp = folder .. '/ROM/17/42.DAT';
 
 -- Fake Ashita -------------------------------------------------------------------------------------
 local me = { zone = 100, x = 0, y = 0, z = 5, yaw = 0, zoning = 0 };
@@ -107,6 +121,7 @@ AshitaCore = {
     GetChatManager = function () return { IsInputOpen = function () return ui.chat or 0; end }; end,
     GetResourceManager = function () return { GetFilePath = function (_, id)
         if (files[id] == nil) then return ''; end
+        current_dat = id;
         local f = io.open(tmp, 'wb'); f:write(files[id]); f:close();
         return tmp .. '\0\0\0';
     end }; end,
@@ -378,6 +393,21 @@ from_05({ CTRL, M }, {}); assert(shows('Show or hide: Ctrl + M'));
 from_05({}, { M }); assert(shows('Show or hide: Not set') and shows('Zoom in: M'));
 events.command({ command = '/cxi settings' });
 
+-- XIPivot overlays are used, whatever the size of their image, and the marker stays in place.
+local mapimage = require 'mapimage';
+assert(mapimage.game_path('C:\\A ROM\\FINAL FANTASY XI\\ROM2\\17\\42.DAT') == 'C:\\A ROM\\FINAL FANTASY XI//ROM2/17/42.DAT');
+assert(mapimage.game_path('C:\\XI\\\\ROM\\1\\2.DAT') == 'C:\\XI//ROM/1/2.DAT');
+local function reload(with)
+    overlay = with; me.zone, floor_now = 101, 9; present(); me.zone, floor_now = 100, 0; f = present();
+    return fake_textures[#fake_textures], f;
+end
+local before_t, before_f = reload(nil); assert(before_t.w == 2 and opened:find('//ROM/17/42.DAT', 1, true));
+local hd, hd_f = reload(header(8, 8, 24, 0x0A) .. ('\9'):rep(8 * 8 * 3));
+assert(hd.w == 8 and hd.bits[0] == 9, 'the overlay image is used');
+near(hd_f.image.b[1] - hd_f.image.a[1], before_f.image.b[1] - before_f.image.a[1], 'at the same size on screen');
+assert(reload('broken').w == 2, 'a broken overlay falls back to the game file');
+assert(closed > 0); reload(nil);
+
 -- The controls above the map fit the window, wrapping onto more rows when it is narrow.
 present(); ui.win[3] = 500; f = present();
 assert(f.rows[1] == '##zoom 1x 3x 5x ##opacity Settings', f.rows[1]); near(f.settings_x, 500 - 64, 'Settings hugs the right side');
@@ -469,5 +499,5 @@ events.unload(); assert(alive == 0, 'textures freed on unload');
 signatures = {}; events.load(); assert(#printed == 1);
 f = present(); assert(f.text:find('game update'));
 
-os.remove(tmp);
+os.execute('rm -r ' .. folder);
 io.write('All tests passed.\n');

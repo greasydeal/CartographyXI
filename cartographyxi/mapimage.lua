@@ -7,12 +7,21 @@ local bit = require 'bit';
 local d3d8 = require 'd3d8';
 local C = ffi.C;
 
+ffi.cdef[[
+    void* __stdcall CreateFileA(const char* name, uint32_t access, uint32_t share, void* security,
+        uint32_t disposition, uint32_t flags, void* template_file);
+    uint32_t __stdcall GetFileSize(void* file, uint32_t* high);
+    int __stdcall ReadFile(void* file, void* buffer, uint32_t size, uint32_t* read, void* overlapped);
+    int __stdcall CloseHandle(void* file);
+]];
+
 local mapimage = {};
 
 -- Offsets into a map DAT. The image header is 44 bytes and starts at 0x41.
 local HEADER = 0x41;
 local PIXELS = HEADER + 44;
 local MAX_SIZE = 4096;
+local MAX_FILE = 100 * 1024 * 1024;
 
 local BITMAP = 0x0A;
 local DXT = {
@@ -120,6 +129,65 @@ function mapimage.copy(data, h, dest, pitch)
     end
 end
 
+---Rewrites a path the way the game itself asks for its files: '...//ROM/17/42.DAT'.
+---XIPivot only swaps in overlay files for paths in this form; to Windows it means the same file.
+function mapimage.game_path(path)
+    local root, rom = path:match('^(.*)[\\/]+(ROM%d*[\\/].*)$');
+    if (root == nil) then
+        return path;
+    end
+    return root:gsub('[\\/]+$', '') .. '//' .. rom:gsub('\\', '/');
+end
+
+---Reads a file through the Windows call that XIPivot watches, so its overlays and their order apply.
+local function read_with_overlays(path)
+    local GENERIC_READ, SHARE_READ, OPEN_EXISTING, NORMAL = 0x80000000, 1, 3, 0x80;
+    local file = C.CreateFileA(mapimage.game_path(path), GENERIC_READ, SHARE_READ, nil, OPEN_EXISTING, NORMAL, nil);
+    if (file == nil or file == ffi.cast('void*', -1)) then
+        return nil;
+    end
+
+    local data = nil;
+    local size = C.GetFileSize(file, nil);
+    if (size > 0 and size <= MAX_FILE) then
+        local buffer, count = ffi.new('uint8_t[?]', size), ffi.new('uint32_t[1]');
+        if (C.ReadFile(file, buffer, size, count, nil) ~= 0) then
+            data = ffi.string(buffer, count[0]);
+        end
+    end
+    C.CloseHandle(file);
+    return data;
+end
+
+local function read_directly(path)
+    local file = io.open(path, 'rb');
+    if (file == nil) then
+        return nil;
+    end
+    local data = file:read('*a');
+    file:close();
+    return data;
+end
+
+---Reads and checks a map file. If an overlay's file can't be used, falls back to the game's own.
+local function read_map(path)
+    local err = nil;
+    for _, read in ipairs({ read_with_overlays, read_directly }) do
+        local data = read(path);
+        if (data ~= nil) then
+            local h;
+            h, err = mapimage.parse(data);
+            if (h ~= nil) then
+                return data, h;
+            end
+        end
+    end
+    if (err == nil) then
+        return nil, nil, ('Could not open %s'):format(path);
+    end
+    return nil, nil, ('Could not read %s: %s.'):format(path, err);
+end
+
 ---Loads a DAT by its file id. Returns { texture, id }, or nil and a message. Free it with mapimage.release.
 function mapimage.load(dat)
     -- The path can come back padded with null characters, which would cut messages short.
@@ -128,16 +196,9 @@ function mapimage.load(dat)
         return nil, ('The game has no file for map %d.'):format(dat);
     end
 
-    local file = io.open(path, 'rb');
-    if (file == nil) then
-        return nil, ('Could not open %s'):format(path);
-    end
-    local data = file:read('*a');
-    file:close();
-
-    local h, err = mapimage.parse(data);
-    if (h == nil) then
-        return nil, ('Could not read %s: %s.'):format(path, err);
+    local data, h, err = read_map(path);
+    if (data == nil) then
+        return nil, err;
     end
 
     local format = h.dxt ~= nil and C[h.dxt.format] or C.D3DFMT_A8R8G8B8;
