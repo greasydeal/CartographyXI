@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.8';
+addon.version   = '0.9';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -23,6 +23,7 @@ local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
 local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
 local ZOOM_PRESETS = { 1, 3, 5 };
+local SLIDER_MIN, SLIDER_MAX = 50, 160;
 local MIN_WINDOW = 150;
 local HOLD_DELAY_SECONDS = 0.4;
 local HOLD_ZOOM_PER_SECOND = 8;
@@ -260,6 +261,73 @@ local function draw_binds(kind, title, prompt)
     end
 end
 
+-- These controls appear both above the map and in the settings window.
+
+local function draw_zoom_slider(label, format)
+    local zoom = { state.view.zoom };
+    if (imgui.SliderFloat(label, zoom, view.MIN_ZOOM, view.MAX_ZOOM, format)) then
+        set_zoom(zoom[1]);
+    end
+end
+
+local function draw_zoom_presets()
+    for _, preset in ipairs(ZOOM_PRESETS) do
+        imgui.SameLine();
+        if (imgui.Button(preset .. 'x')) then
+            set_zoom(preset);
+        end
+    end
+end
+
+local function draw_follow()
+    local follow = { state.view.follow };
+    if (imgui.Checkbox('Follow me', follow)) then
+        state.view.follow = follow[1];
+    end
+end
+
+local function draw_whole_map()
+    if (imgui.Button('Show whole map') and state.area ~= nil) then
+        view.fit(state.view, state.area);
+        config.zoom = state.view.zoom;
+        queue_save();
+    end
+end
+
+---Draws the controls above the map: Settings on the right, everything else on the left.
+local function draw_toolbar(width)
+    local style = imgui.GetStyle();
+    local gap = style.ItemSpacing.x;
+    local function button_width(text)
+        return (imgui.CalcTextSize(text)) + style.FramePadding.x * 2;
+    end
+    local settings_width = button_width('Settings');
+    local presets_width = 0;
+    for _, preset in ipairs(ZOOM_PRESETS) do
+        presets_width = presets_width + gap + button_width(preset .. 'x');
+    end
+
+    -- In a narrow window the slider shrinks first, then the zoom buttons go. Settings always stays in reach.
+    local room = width - settings_width - gap;
+    local show_presets = room - presets_width >= SLIDER_MIN;
+    if (show_presets) then
+        room = room - presets_width;
+    end
+    imgui.SetNextItemWidth(math.max(SLIDER_MIN, math.min(SLIDER_MAX, room)));
+    draw_zoom_slider('##zoom', 'Zoom %.2fx');
+    if (show_presets) then
+        draw_zoom_presets();
+    end
+    imgui.SameLine(width - settings_width);
+    if (imgui.Button('Settings', { settings_width, 0 })) then
+        state.settings_open[1] = not state.settings_open[1];
+    end
+
+    draw_follow();
+    imgui.SameLine();
+    draw_whole_map();
+end
+
 ---Draws the separate settings window.
 local function draw_settings()
     if (not state.settings_open[1]) then
@@ -278,25 +346,10 @@ local function draw_settings()
 
         imgui.Separator();
         imgui.Text('View');
-        local zoom = { state.view.zoom };
-        if (imgui.SliderFloat('Zoom', zoom, view.MIN_ZOOM, view.MAX_ZOOM, '%.2fx')) then
-            set_zoom(zoom[1]);
-        end
-        for _, preset in ipairs(ZOOM_PRESETS) do
-            imgui.SameLine();
-            if (imgui.Button(preset .. 'x')) then
-                set_zoom(preset);
-            end
-        end
-        local follow = { state.view.follow };
-        if (imgui.Checkbox('Follow me', follow)) then
-            state.view.follow = follow[1];
-        end
-        if (imgui.Button('Show whole map') and state.area ~= nil) then
-            view.fit(state.view, state.area);
-            config.zoom = state.view.zoom;
-            queue_save();
-        end
+        draw_zoom_slider('Zoom', '%.2fx');
+        draw_zoom_presets();
+        draw_follow();
+        draw_whole_map();
 
         imgui.Separator();
         draw_marker_settings();
@@ -418,9 +471,7 @@ local function draw_window(player)
     imgui.PopStyleVar();
     if (shown) then
         remember_window();
-        if (imgui.Button('Settings')) then
-            state.settings_open[1] = not state.settings_open[1];
-        end
+        draw_toolbar((imgui.GetContentRegionAvail()));
         local x, y = imgui.GetCursorScreenPos();
         local w, h = imgui.GetContentRegionAvail();
         if (w > 0 and h > 0) then

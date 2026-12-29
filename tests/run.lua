@@ -174,10 +174,17 @@ local imgui = {
     SliderFloat = function (label, v) if (ui.slide == label) then v[1] = 50; return true; end return false; end,
     SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
     RadioButton = function (label) return ui.click == label; end,
-    SameLine = function () end,
+    SameLine = function (x) frame.at = x; end,
+    GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 } }; end,
+    CalcTextSize = function (s) return #s * 7, 13; end,
+    SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
     Checkbox = function (label, v) if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
-    Button = function (label) return ui.click == label; end,
+    Button = function (label)
+        if (label == 'Settings') then frame.settings_x = frame.at; end
+        if (label == '3x') then frame.presets = true; end
+        return ui.click == label;
+    end,
     col32 = function (a, r, g, b) return bit.bor(bit.lshift(a, 24), bit.lshift(b, 16), bit.lshift(g, 8), r); end,
 };
 package.preload['imgui'] = function () return imgui; end
@@ -351,6 +358,12 @@ assert(shows('Show or hide: M') and shows('Zoom in: N'));
 from_05({ CTRL, M }, {}); assert(shows('Show or hide: Ctrl + M'));
 from_05({}, { M }); assert(shows('Show or hide: Not set') and shows('Zoom in: M'));
 events.command({ command = '/cxi settings' });
+
+-- The controls above the map fit the window.
+f = present(); near(f.settings_x, ui.win[3] - (8 * 7 + 8), 'Settings hugs the right side'); assert(f.presets and f.slider == 160);
+ui.win[3] = 260; f = present(); assert(f.presets and f.slider < 160 and f.slider >= 50, 'the slider shrinks');
+ui.win[3] = 150; f = present(); assert(not f.presets and f.slider >= 50, 'the zoom buttons go when there is no room');
+near(f.settings_x, 150 - 64, 'Settings stays');
 
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
