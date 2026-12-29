@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.23';
+addon.version   = '0.24';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -58,6 +58,7 @@ local defaults = T{
     map_source = 'pivot', -- Where map images come from. See MAP_SOURCES.
     map_sources = T{ }, -- Maps with a choice of their own, by zone and floor.
     pixels_per_yalm = 0, -- The size to match. 0 until a map has been shown.
+    follow_on_open = true, -- Turn Follow me back on each time the map is opened.
     show_party = true,
     show_alliance = true,
     show_markers = true,
@@ -208,6 +209,9 @@ end
 
 local function toggle_map()
     config.visible = not config.visible;
+    if (config.visible and config.follow_on_open) then
+        state.view.follow = true;
+    end
     queue_save();
 end
 
@@ -643,6 +647,15 @@ local function draw_settings()
                 config.map_source = source.key;
                 queue_save();
                 reload_image();
+            end
+        end
+
+        imgui.Separator();
+        imgui.Text('Follow me when the map is opened');
+        for _, choice in ipairs({ { 'Always turn it back on', true }, { 'Leave it as I left it', false } }) do
+            if (imgui.RadioButton(choice[1], config.follow_on_open == choice[2])) then
+                config.follow_on_open = choice[2];
+                queue_save();
             end
         end
 

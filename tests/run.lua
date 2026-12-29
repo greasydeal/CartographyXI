@@ -585,6 +585,17 @@ local h = io.open(folder .. '/config/addons/cartographyxi/notepad/101_1.txt', 'w
 events.command({ command = '/cxi notepad' }); assert(present().pad == 'Outside', 'picks up changes made outside the game');
 ui.pad = 'Last'; present(0.1); ui.pad = nil; ui.mouse = { 0, 0 };
 
+-- Follow me comes back on when the map is opened, unless the player would rather it stayed off.
+local function reopen() events.command({ command = '/cxi' }); present(); events.command({ command = '/cxi' }); return present().follow; end
+local function stop_following() if (present().follow) then click('Follow me'); end assert(not present().follow); end
+assert(saved.follow_on_open == true);
+stop_following(); assert(reopen(), 'on again after reopening');
+stop_following(); ui.close = true; present(); ui.close = false; events.command({ command = '/cxi' }); assert(present().follow, 'also after the close button');
+events.command({ command = '/cxi settings' }); click('Leave it as I left it'); assert(saved.follow_on_open == false);
+stop_following(); assert(not reopen(), 'stays off');
+click('Follow me'); assert(reopen(), 'and stays on');
+click('Always turn it back on'); assert(saved.follow_on_open == true); events.command({ command = '/cxi settings' });
+
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
 ui.close = true; present(); ui.close = false; assert(not present().drawn);
