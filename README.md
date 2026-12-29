@@ -4,7 +4,7 @@ An [Ashita v4](https://www.ashitaxi.com/) addon for Final Fantasy XI. It shows t
 
 Maps come from the game's own files, so there is nothing else to download. The addon only reads from the game; it changes nothing and sends nothing.
 
-**Status:** first version. It passes the tests in this repository but has not been tried in the game yet.
+**Status:** first version. It loads in the game; placing you on the map is still being checked there.
 
 ## Install
 

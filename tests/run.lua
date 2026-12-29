@@ -58,9 +58,9 @@ entry(2, 101, 2, 2, 4, 3, 0, 0);
 entry(3, 101, 2, 2, 9, 7, 0, 0); -- Duplicate: the first one wins.
 local signatures = { ['8A0D'] = 0x1000, ['8B54'] = 0x2000, ['8B74'] = 0x3000 };
 
--- Fake DAT files ----------------------------------------------------------------------------------
+-- Fake DAT files, laid out like the game's: a 44-byte image header at 0x41, then the palette or pixels --------
 local function header(w, h, bits, kind)
-    return ('\0'):rep(0x41) .. le(40, 4) .. le(w, 4) .. le(h, 4) .. le(1, 2) .. le(bits, 2) .. ('\0'):rep(24) .. le(0, 4) .. le(kind, 4);
+    return ('\0'):rep(0x41) .. le(40, 4) .. le(w, 4) .. le(h, 4) .. le(1, 2) .. le(bits, 2) .. ('\0'):rep(20) .. le(32, 4) .. le(kind, 4);
 end
 local palette = { '\0\0\0\0', '\10\20\30\128' };
 for i = 3, 256 do palette[i] = '\0\0\0\0'; end
@@ -101,7 +101,7 @@ AshitaCore = {
     GetResourceManager = function () return { GetFilePath = function (_, id)
         if (files[id] == nil) then return ''; end
         local f = io.open(tmp, 'wb'); f:write(files[id]); f:close();
-        return tmp;
+        return tmp .. '\0\0\0';
     end }; end,
 };
 package.preload['common'] = function () return {}; end
@@ -215,7 +215,7 @@ me.zoning = 1; assert(not present().drawn); me.zoning = 0;
 me.zone, floor_now = 101, 1; f = present();
 assert(f.image.id == 1001 and alive == 1);
 t = fake_textures[2]; assert(t.bits[0] == 65 and t.bits[16] == 66);
-floor_now = 2; f = present(); assert(f.image == nil and f.text:find('cut short') and alive == 0);
+floor_now = 2; f = present(); assert(f.image == nil and not f.text:find('%z') and f.text:find('cut short') and alive == 0);
 floor_now = 9; f = present(); assert(f.text:find('no map for this area'));
 floor_now = 1; f = present(); assert(f.image ~= nil and alive == 1);
 

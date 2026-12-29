@@ -9,9 +9,9 @@ local C = ffi.C;
 
 local mapimage = {};
 
--- Offsets into a map DAT. The image header is 48 bytes and starts at 0x41.
+-- Offsets into a map DAT. The image header is 44 bytes and starts at 0x41.
 local HEADER = 0x41;
-local PIXELS = HEADER + 48;
+local PIXELS = HEADER + 44;
 local MAX_SIZE = 4096;
 
 local BITMAP = 0x0A;
@@ -42,7 +42,7 @@ function mapimage.parse(data)
         width = u32(data, HEADER + 4),
         height = u32(data, HEADER + 8),
         bits = u16(data, HEADER + 14),
-        type = u32(data, HEADER + 44),
+        type = u32(data, HEADER + 40),
     };
     if (h.width == 0 or h.height == 0 or h.width > MAX_SIZE or h.height > MAX_SIZE) then
         return nil, 'the image size is not valid';
@@ -108,8 +108,9 @@ end
 
 ---Loads a DAT by its file id. Returns { texture, id }, or nil and a message. Free it with mapimage.release.
 function mapimage.load(dat)
-    local path = AshitaCore:GetResourceManager():GetFilePath(dat);
-    if (path == nil or path == '') then
+    -- The path can come back padded with null characters, which would cut messages short.
+    local path = (AshitaCore:GetResourceManager():GetFilePath(dat) or ''):match('^%Z*');
+    if (path == '') then
         return nil, ('The game has no file for map %d.'):format(dat);
     end
 
