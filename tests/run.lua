@@ -147,6 +147,12 @@ local drawlist = {
     AddQuadFilled = function (_, a, _, _, _, col) frame.quad, frame.fill = a, col; end,
     AddQuad = function (_, _, _, _, _, col, width) frame.line, frame.width = col, width; end,
 };
+-- Records which controls share a row.
+local function item(name)
+    local rows = frame.rows;
+    if (frame.same and #rows > 0) then rows[#rows] = rows[#rows] .. ' ' .. name; else table.insert(rows, name); end
+    frame.same = false;
+end
 local imgui = {
     SetNextWindowPos = function (p) ui.win[1], ui.win[2] = p[1], p[2]; end,
     SetNextWindowSize = function (s) ui.win[3], ui.win[4] = s[1], s[2]; end,
@@ -171,10 +177,10 @@ local imgui = {
     GetWindowDrawList = function () return drawlist; end,
     TextWrapped = function (s) frame.text = s; end,
     Text = function (s) table.insert(frame.texts, s); end, Separator = function () end,
-    SliderFloat = function (label, v) if (ui.slide == label) then v[1] = 50; return true; end return false; end,
+    SliderFloat = function (label, v) item(label); if (ui.slide == label) then v[1] = 50; return true; end return false; end,
     SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
     RadioButton = function (label) return ui.click == label; end,
-    SameLine = function (x) frame.at = x; end,
+    SameLine = function (x) frame.at, frame.same = x, true; end,
     GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 }, ItemInnerSpacing = { x = 4 } }; end,
     GetFrameHeight = function () return 21; end, SetCursorPosX = function (x) frame.at, frame.wrapped = x, true; end,
     TextUnformatted = function (s) frame.hint, frame.hint_x = s, frame.at; end,
@@ -182,11 +188,12 @@ local imgui = {
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
     Checkbox = function (label, v)
+        item(label);
         if (label == 'Follow me') then frame.follow = v[1]; end
         if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
     Button = function (label)
         if (label == 'Settings') then frame.settings_x = frame.at; end
-        if (label == '3x') then frame.presets = true; end
+        item(label);
         return ui.click == label;
     end,
     col32 = function (a, r, g, b) return bit.bor(bit.lshift(a, 24), bit.lshift(b, 16), bit.lshift(g, 8), r); end,
@@ -195,7 +202,7 @@ package.preload['imgui'] = function () return imgui; end
 
 local function present(seconds)
     clock = clock + (seconds or 1);
-    frame = { texts = {} };
+    frame = { texts = {}, rows = {} };
     events.d3d_present();
     assert(depth == 0, 'unbalanced ImGui calls');
     return frame;
@@ -240,7 +247,7 @@ assert(bit.rshift(f.image.col, 24) == math.floor(0.8 * 255), 'map opacity');
 assert(floor_args[2] == 5, 'height goes second to the floor lookup');
 local t = fake_textures[1];
 assert(t.bits[t.pitch] == 10 and t.bits[t.pitch + 2] == 30 and t.bits[t.pitch + 3] == 255, 'bitmap is flipped the right way up');
-assert(t.bits[3] == 0, 'transparent pixel stays transparent');
+assert(t.bits[3] == 255, 'every pixel is solid');
 
 -- Dragging pans and stops following the player.
 ui.active, ui.mouse = true, { 300, 300 }; present();
@@ -252,10 +259,10 @@ assert(not f.settings);
 ui.click = 'Settings'; f = present(); assert(f.settings, 'the button opens the settings window');
 ui.click = 'Follow me'; present(); ui.click = nil; f = present();
 near(f.arrow[1][1], 359, 'follow again');
-ui.slide = 'Map opacity'; present(); ui.slide = nil;
+ui.slide = '##opacity'; present(); ui.slide = nil;
 f = present(); near(saved.map_opacity, 0.5); assert(bit.rshift(f.image.col, 24) == 127);
 ui.slide = 'Width'; present(); ui.slide = nil; present(); near(ui.win[3], 640, 'width slider'); near(ui.win[4], 500, 'height is kept');
-ui.slide = 'Zoom'; present(); ui.slide = nil; near(saved.zoom, view.MAX_ZOOM, 'zoom slider is limited');
+ui.slide = '##zoom'; present(); ui.slide = nil; near(saved.zoom, view.MAX_ZOOM, 'zoom slider is limited');
 for _, n in ipairs({ 1, 3, 5 }) do ui.click = n .. 'x'; present(); near(saved.zoom, n, 'zoom button'); end
 ui.click = 'Show whole map'; present(); ui.click = nil; near(saved.zoom, 500 / 512, 'whole map fits');
 ui.click = 'Settings'; assert(not present().settings, 'the button closes it again'); ui.click = nil;
@@ -269,7 +276,8 @@ local before = saves; present(3); assert(saves == before + 1); present(3); asser
 me.zoning = 1; assert(not present().drawn); me.zoning = 0;
 me.zone, floor_now = 101, 1; f = present();
 assert(f.image.id == 1001 and alive == 1);
-t = fake_textures[2]; assert(t.bits[0] == 65 and t.bits[16] == 66);
+t = fake_textures[2]; assert(t.bits[8] == 65 and t.bits[24] == 66, 'compressed colors are copied');
+assert(t.bits[0] == 255 and t.bits[7] == 255 and t.bits[16] == 255, 'and made solid');
 floor_now = 2; f = present(); assert(f.image == nil and not f.text:find('%z') and f.text:find('cut short') and alive == 0);
 floor_now = 9; f = present(); assert(f.text:find('no map for this area'));
 floor_now = 1; f = present(); assert(f.image ~= nil and alive == 1);
@@ -370,11 +378,13 @@ from_05({ CTRL, M }, {}); assert(shows('Show or hide: Ctrl + M'));
 from_05({}, { M }); assert(shows('Show or hide: Not set') and shows('Zoom in: M'));
 events.command({ command = '/cxi settings' });
 
--- The controls above the map fit the window.
-f = present(); near(f.settings_x, ui.win[3] - (8 * 7 + 8), 'Settings hugs the right side'); assert(f.presets and f.slider == 160);
-ui.win[3] = 260; f = present(); assert(f.presets and f.slider < 160 and f.slider >= 50, 'the slider shrinks');
-ui.win[3] = 150; f = present(); assert(not f.presets and f.slider >= 50, 'the zoom buttons go when there is no room');
-near(f.settings_x, 150 - 64, 'Settings stays');
+-- The controls above the map fit the window, wrapping onto more rows when it is narrow.
+present(); ui.win[3] = 500; f = present();
+assert(f.rows[1] == '##zoom 1x 3x 5x ##opacity Settings', f.rows[1]); near(f.settings_x, 500 - 64, 'Settings hugs the right side');
+assert(f.rows[2]:find('^Follow me Show whole map'), f.rows[2]);
+ui.win[3] = 260; f = present();
+assert(f.rows[1] == '##zoom 1x 3x 5x Settings' and f.rows[2] == '##opacity', f.rows[1]); near(f.settings_x, 260 - 64);
+ui.win[3] = 150; f = present(); assert(f.rows[1] == '##zoom Settings', f.rows[1]); near(f.settings_x, 150 - 64, 'Settings stays');
 
 -- The reminder of how to close the map.
 local function hint(keys, buttons)

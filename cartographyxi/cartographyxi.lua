@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.12';
+addon.version   = '0.13';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -23,7 +23,7 @@ local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
 local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
 local ZOOM_PRESETS = { 1, 3, 5 };
-local SLIDER_MIN, SLIDER_MAX = 50, 160;
+local SLIDER_MIN, SLIDER_MAX = 95, 160;
 local MIN_WINDOW = 150;
 local HOLD_DELAY_SECONDS = 0.4;
 local HOLD_ZOOM_PER_SECOND = 8;
@@ -197,9 +197,9 @@ local function update_map(player)
     set_map(image ~= nil and entry or nil, image, err);
 end
 
-local function opacity_slider(label, key)
+local function opacity_slider(label, key, format)
     local value = { config[key] * 100 };
-    if (imgui.SliderFloat(label, value, 0, 100, '%.0f%%')) then
+    if (imgui.SliderFloat(label, value, 0, 100, format)) then
         config[key] = math.max(0, math.min(1, value[1] / 100));
         queue_save();
     end
@@ -282,21 +282,10 @@ local function draw_binds(kind, title, prompt)
     end
 end
 
--- These controls appear both above the map and in the settings window.
-
-local function draw_zoom_slider(label, format)
+local function draw_zoom_slider()
     local zoom = { state.view.zoom };
-    if (imgui.SliderFloat(label, zoom, view.MIN_ZOOM, view.MAX_ZOOM, format)) then
+    if (imgui.SliderFloat('##zoom', zoom, view.MIN_ZOOM, view.MAX_ZOOM, 'Zoom %.2fx')) then
         set_zoom(zoom[1]);
-    end
-end
-
-local function draw_zoom_presets()
-    for _, preset in ipairs(ZOOM_PRESETS) do
-        imgui.SameLine();
-        if (imgui.Button(preset .. 'x')) then
-            set_zoom(preset);
-        end
     end
 end
 
@@ -326,45 +315,76 @@ local function close_hint()
 end
 
 ---Draws the controls above the map: Settings on the right, everything else on the left.
+---Controls that don't fit beside each other in a narrow window continue on the next row.
 local function draw_toolbar(width)
     local style = imgui.GetStyle();
     local gap = style.ItemSpacing.x;
-    local function button_width(text)
-        return (imgui.CalcTextSize(text)) + style.FramePadding.x * 2;
+    local function text_width(text)
+        return (imgui.CalcTextSize(text));
     end
+    local function button_width(text)
+        return text_width(text) + style.FramePadding.x * 2;
+    end
+
     local settings_width = button_width('Settings');
+    local first_row = true;
+    local right = width - settings_width - gap; -- Where the current row has to end.
+    local used = 0;
+
+    local function end_row()
+        if (first_row) then
+            imgui.SameLine(width - settings_width);
+            if (imgui.Button('Settings', { settings_width, 0 })) then
+                state.settings_open[1] = not state.settings_open[1];
+            end
+            first_row, right = false, width;
+        end
+        used = 0;
+    end
+
+    ---Makes room for the next control, on this row if it fits.
+    local function place(item_width)
+        if (used > 0 and used + gap + item_width <= right) then
+            imgui.SameLine();
+            used = used + gap + item_width;
+            return;
+        elseif (used > 0) then
+            end_row();
+        end
+        used = item_width;
+    end
+
+    -- The two sliders share the space that the zoom buttons leave.
     local presets_width = 0;
     for _, preset in ipairs(ZOOM_PRESETS) do
         presets_width = presets_width + gap + button_width(preset .. 'x');
     end
+    local slider = math.max(SLIDER_MIN, math.min(SLIDER_MAX, (right - presets_width - gap) / 2));
+    slider = math.min(slider, right);
 
-    -- In a narrow window the slider shrinks first, then the zoom buttons go. Settings always stays in reach.
-    local room = width - settings_width - gap;
-    local show_presets = room - presets_width >= SLIDER_MIN;
-    if (show_presets) then
-        room = room - presets_width;
+    place(slider);
+    imgui.SetNextItemWidth(slider);
+    draw_zoom_slider();
+    for _, preset in ipairs(ZOOM_PRESETS) do
+        place(button_width(preset .. 'x'));
+        if (imgui.Button(preset .. 'x')) then
+            set_zoom(preset);
+        end
     end
-    imgui.SetNextItemWidth(math.max(SLIDER_MIN, math.min(SLIDER_MAX, room)));
-    draw_zoom_slider('##zoom', 'Zoom %.2fx');
-    if (show_presets) then
-        draw_zoom_presets();
-    end
-    imgui.SameLine(width - settings_width);
-    if (imgui.Button('Settings', { settings_width, 0 })) then
-        state.settings_open[1] = not state.settings_open[1];
-    end
+    place(slider);
+    imgui.SetNextItemWidth(slider);
+    opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
+    end_row();
 
+    place(imgui.GetFrameHeight() + style.ItemInnerSpacing.x + text_width('Follow me'));
     draw_follow();
-    imgui.SameLine();
+    place(button_width('Show whole map'));
     draw_whole_map();
 
     local hint = close_hint();
     if (hint ~= nil) then
-        local left = imgui.GetFrameHeight() + style.ItemInnerSpacing.x + (imgui.CalcTextSize('Follow me'))
-            + gap + button_width('Show whole map') + gap;
-        local x = math.max(0, width - (imgui.CalcTextSize(hint)));
-        -- Right-aligned under Settings, or on a line of its own when the window is too narrow.
-        if (x >= left) then
+        local x = math.max(0, width - text_width(hint));
+        if (x >= used + gap) then
             imgui.SameLine(x);
         else
             imgui.SetCursorPosX(x);
@@ -380,21 +400,12 @@ local function draw_settings()
         return;
     end
     if (imgui.Begin('CartographyXI Settings', state.settings_open, ImGuiWindowFlags_AlwaysAutoResize)) then
-        imgui.Text('Transparency');
-        opacity_slider('Map opacity', 'map_opacity');
-        opacity_slider('Background opacity', 'background_opacity');
+        opacity_slider('Background opacity', 'background_opacity', '%.0f%%');
 
         imgui.Separator();
         imgui.Text('Window size');
         size_slider('Width', 'w');
         size_slider('Height', 'h');
-
-        imgui.Separator();
-        imgui.Text('View');
-        draw_zoom_slider('Zoom', '%.2fx');
-        draw_zoom_presets();
-        draw_follow();
-        draw_whole_map();
 
         imgui.Separator();
         draw_marker_settings();

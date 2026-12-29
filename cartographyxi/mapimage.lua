@@ -17,8 +17,8 @@ local MAX_SIZE = 4096;
 local BITMAP = 0x0A;
 local DXT = {
     [0x44585431] = { format = 'D3DFMT_DXT1', block = 8 },
-    [0x44585432] = { format = 'D3DFMT_DXT2', block = 16 },
-    [0x44585433] = { format = 'D3DFMT_DXT3', block = 16 },
+    [0x44585432] = { format = 'D3DFMT_DXT2', block = 16, explicit = true },
+    [0x44585433] = { format = 'D3DFMT_DXT3', block = 16, explicit = true },
     [0x44585434] = { format = 'D3DFMT_DXT4', block = 16 },
     [0x44585435] = { format = 'D3DFMT_DXT5', block = 16 },
 };
@@ -69,6 +69,8 @@ function mapimage.parse(data)
 end
 
 ---Writes the image into a locked texture. Bitmaps are stored bottom row first and become 32-bit BGRA.
+---Every pixel is made solid: the game stores full opacity as half of what Direct3D expects (128 of 255), so
+---the map would show through at 100% opacity.
 function mapimage.copy(data, h, dest, pitch)
     local bytes = ffi.cast('const uint8_t*', data);
     local src = bytes + h.offset;
@@ -76,7 +78,20 @@ function mapimage.copy(data, h, dest, pitch)
 
     if (h.dxt ~= nil) then
         for row = 0, h.rows - 1 do
-            ffi.copy(dest + row * pitch, src + row * h.row_bytes, h.row_bytes);
+            local d = dest + row * pitch;
+            ffi.copy(d, src + row * h.row_bytes, h.row_bytes);
+            -- 16-byte blocks hold their transparency in the first 8 bytes.
+            if (h.dxt.block == 16) then
+                for block = 0, h.row_bytes - 16, 16 do
+                    if (h.dxt.explicit) then
+                        ffi.fill(d + block, 8, 0xFF);
+                    else
+                        -- Both end points solid, and every pixel using the first one.
+                        ffi.fill(d + block, 2, 0xFF);
+                        ffi.fill(d + block + 2, 6, 0);
+                    end
+                end
+            end
         end
         return;
     end
@@ -86,22 +101,21 @@ function mapimage.copy(data, h, dest, pitch)
         local s = src + (h.height - 1 - y) * h.row_bytes;
         local d = dest + y * pitch;
         for x = 0, h.width - 1 do
-            local b, g, r, a;
+            local b, g, r;
             if (h.bits == 8) then
                 local p = palette + s[x] * 4;
-                b, g, r, a = p[0], p[1], p[2], p[3] > 0 and 255 or 0;
+                b, g, r = p[0], p[1], p[2];
             elseif (h.bits == 16) then
                 local v = s[x * 2] + s[x * 2 + 1] * 256;
                 b = bit.band(v, 0x1F) * 255 / 31;
                 g = bit.band(bit.rshift(v, 5), 0x3F) * 255 / 63;
                 r = bit.rshift(v, 11) * 255 / 31;
-                a = 255;
             elseif (h.bits == 24) then
-                b, g, r, a = s[x * 3], s[x * 3 + 1], s[x * 3 + 2], 255;
+                b, g, r = s[x * 3], s[x * 3 + 1], s[x * 3 + 2];
             else
-                b, g, r, a = s[x * 4], s[x * 4 + 1], s[x * 4 + 2], s[x * 4 + 3] > 0 and 255 or 0;
+                b, g, r = s[x * 4], s[x * 4 + 1], s[x * 4 + 2];
             end
-            d[x * 4], d[x * 4 + 1], d[x * 4 + 2], d[x * 4 + 3] = b, g, r, a;
+            d[x * 4], d[x * 4 + 1], d[x * 4 + 2], d[x * 4 + 3] = b, g, r, 255;
         end
     end
 end

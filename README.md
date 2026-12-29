@@ -20,10 +20,11 @@ It is written for Ashita 4.30.
 | Drag the title bar | Move the window |
 | Drag an edge or corner | Resize it |
 | Mouse wheel over the map, or the zoom slider and buttons | Zoom |
+| Opacity slider | Make the map see-through |
 | **Follow me** | Keep the map centered on you |
 | **Show whole map** | Fit the full map in the window |
 | Left-drag the map | Look around (stops following you) |
-| **Settings** button, or `/cxi settings` | Open the settings window: transparency, window size, view, player marker (shape, size, fill, outline), key and controller binds, reset |
+| **Settings** button, or `/cxi settings` | Open the settings window: background opacity, window size, player marker (shape, size, fill, outline), key and controller binds, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 
