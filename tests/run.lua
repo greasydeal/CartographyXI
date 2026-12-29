@@ -238,6 +238,7 @@ ui.slide = 'Map opacity'; present(); ui.slide = nil;
 f = present(); near(saved.map_opacity, 0.5); assert(bit.rshift(f.image.col, 24) == 127);
 ui.slide = 'Width'; present(); ui.slide = nil; present(); near(ui.win[3], 640, 'width slider'); near(ui.win[4], 500, 'height is kept');
 ui.slide = 'Zoom'; present(); ui.slide = nil; near(saved.zoom, view.MAX_ZOOM, 'zoom slider is limited');
+for _, n in ipairs({ 1, 3, 5 }) do ui.click = n .. 'x'; present(); near(saved.zoom, n, 'zoom button'); end
 ui.click = 'Show whole map'; present(); ui.click = nil; near(saved.zoom, 500 / 512, 'whole map fits');
 ui.click = 'Settings'; assert(not present().settings, 'the button closes it again'); ui.click = nil;
 saved.zoom = 1.5; on_settings(saved);

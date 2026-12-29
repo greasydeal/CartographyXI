@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.7';
+addon.version   = '0.8';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -22,6 +22,7 @@ ffi.cdef[[ short __stdcall GetKeyState(int key); ]];
 local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
 local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
+local ZOOM_PRESETS = { 1, 3, 5 };
 local MIN_WINDOW = 150;
 local HOLD_DELAY_SECONDS = 0.4;
 local HOLD_ZOOM_PER_SECOND = 8;
@@ -125,6 +126,12 @@ local binds = { keys = load_binds('keys'), buttons = load_binds('buttons') };
 
 local function queue_save()
     state.save_at = os.clock() + SAVE_DELAY_SECONDS;
+end
+
+local function set_zoom(zoom)
+    view.set_zoom(state.view, zoom);
+    config.zoom = state.view.zoom;
+    queue_save();
 end
 
 local function toggle_map()
@@ -273,9 +280,13 @@ local function draw_settings()
         imgui.Text('View');
         local zoom = { state.view.zoom };
         if (imgui.SliderFloat('Zoom', zoom, view.MIN_ZOOM, view.MAX_ZOOM, '%.2fx')) then
-            view.set_zoom(state.view, zoom[1]);
-            config.zoom = state.view.zoom;
-            queue_save();
+            set_zoom(zoom[1]);
+        end
+        for _, preset in ipairs(ZOOM_PRESETS) do
+            imgui.SameLine();
+            if (imgui.Button(preset .. 'x')) then
+                set_zoom(preset);
+            end
         end
         local follow = { state.view.follow };
         if (imgui.Checkbox('Follow me', follow)) then
@@ -501,9 +512,7 @@ local function record(key, down)
 end
 
 local function zoom_by(action, notches)
-    view.set_zoom(state.view, state.view.zoom * view.ZOOM_STEP ^ (action == 'zoom_in' and notches or -notches));
-    config.zoom = state.view.zoom;
-    queue_save();
+    set_zoom(state.view.zoom * view.ZOOM_STEP ^ (action == 'zoom_in' and notches or -notches));
 end
 
 local function typing()
