@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.6';
+addon.version   = '0.7';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -9,6 +9,7 @@ require 'common';
 local bit = require 'bit';
 local ffi = require 'ffi';
 local chat = require 'chat';
+local controller = require 'controller';
 local imgui = require 'imgui';
 local settings = require 'settings';
 local keybinds = require 'keybinds';
@@ -22,6 +23,8 @@ local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
 local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
 local MIN_WINDOW = 150;
+local HOLD_DELAY_SECONDS = 0.4;
+local HOLD_ZOOM_PER_SECOND = 8;
 local ACTIONS = {
     { key = 'toggle', label = 'Show or hide' },
     { key = 'zoom_in', label = 'Zoom in' },
@@ -44,6 +47,7 @@ local defaults = T{
         outline_width = 2,
     },
     keys = T{ toggle = '77', zoom_in = '', zoom_out = '' }, -- Virtual key codes. 77 is M.
+    buttons = T{ toggle = '', zoom_in = '', zoom_out = '' }, -- Controller button codes.
 };
 
 local function copy(value)
@@ -99,7 +103,8 @@ local state = {
     mouse = nil,
     area = nil,
     settings_open = { false },
-    recording = nil, -- While a bind is being set: { action, keys }.
+    recording = nil, -- While a bind is being set: { kind, action, keys }.
+    held_zoom = nil, -- While a controller zoom bind is held: { action, last, starts }.
     view = view.new(config.zoom),
 };
 
@@ -107,18 +112,24 @@ local function say(text)
     print(chat.header(addon.name):append(chat.message(text)));
 end
 
-local function load_binds()
-    local binds = {};
+---Reads the saved binds of one kind: 'keys' for the keyboard or 'buttons' for a controller.
+local function load_binds(kind)
+    local result = {};
     for _, action in ipairs(ACTIONS) do
-        binds[action.key] = keybinds.from_text(config.keys[action.key]);
+        result[action.key] = keybinds.from_text(config[kind][action.key]);
     end
-    return binds;
+    return result;
 end
 
-local binds = load_binds();
+local binds = { keys = load_binds('keys'), buttons = load_binds('buttons') };
 
 local function queue_save()
     state.save_at = os.clock() + SAVE_DELAY_SECONDS;
+end
+
+local function toggle_map()
+    config.visible = not config.visible;
+    queue_save();
 end
 
 ---Swaps to another map. Must run before the window is drawn: a texture already queued for drawing can't be freed.
@@ -213,28 +224,30 @@ local function draw_marker_settings()
     marker_slider('Outline width', 'outline_width', 1, 10);
 end
 
-local function set_bind(action, keys)
-    binds[action] = keys;
-    config.keys[action] = keybinds.to_text(keys);
+local function set_bind(kind, action, keys)
+    binds[kind][action] = keys;
+    config[kind][action] = keybinds.to_text(keys);
     queue_save();
 end
 
-local function draw_keybind_settings()
-    imgui.Text('Key binds');
+local function draw_binds(kind, title, prompt)
+    imgui.Text(title);
     for _, action in ipairs(ACTIONS) do
-        local recording = state.recording ~= nil and state.recording.action == action.key;
-        if (imgui.Button((recording and 'Cancel##' or 'Set##') .. action.key)) then
-            state.recording = not recording and { action = action.key, keys = {} } or nil;
+        local id = '##' .. kind .. '_' .. action.key;
+        local r = state.recording;
+        local recording = r ~= nil and r.kind == kind and r.action == action.key;
+        if (imgui.Button((recording and 'Cancel' or 'Set') .. id)) then
+            state.recording = not recording and { kind = kind, action = action.key, keys = {} } or nil;
         end
         imgui.SameLine();
-        if (imgui.Button('Clear##' .. action.key)) then
-            set_bind(action.key, {});
+        if (imgui.Button('Clear' .. id)) then
+            set_bind(kind, action.key, {});
             state.recording = nil;
         end
         imgui.SameLine();
-        local text = keybinds.describe(binds[action.key]);
+        local text = keybinds.describe(binds[kind][action.key]);
         if (recording) then
-            text = #state.recording.keys > 0 and keybinds.describe(state.recording.keys) or 'Hold your keys, then let go...';
+            text = #r.keys > 0 and keybinds.describe(r.keys) or prompt;
         end
         imgui.Text(action.label .. ': ' .. text);
     end
@@ -278,7 +291,10 @@ local function draw_settings()
         draw_marker_settings();
 
         imgui.Separator();
-        draw_keybind_settings();
+        draw_binds('keys', 'Key binds', 'Hold your keys, then let go...');
+
+        imgui.Separator();
+        draw_binds('buttons', 'Controller binds', 'Hold your buttons, then let go...');
 
         imgui.Separator();
         if (imgui.Button('Reset to defaults')) then
@@ -420,7 +436,7 @@ end
 settings.register('settings', 'cartographyxi_settings', function (s)
     if (s ~= nil) then
         config = own(s);
-        binds = load_binds();
+        binds = { keys = load_binds('keys'), buttons = load_binds('buttons') };
         state.view.zoom = view.new(config.zoom).zoom;
         state.place_window = true;
     end
@@ -447,8 +463,7 @@ ashita.events.register('command', 'cartographyxi_command', function (e)
     e.blocked = true;
 
     if (#args == 1) then
-        config.visible = not config.visible;
-        queue_save();
+        toggle_map();
     elseif (args[2]:lower() == 'reset') then
         config.window.x, config.window.y, config.window.w, config.window.h = 100, 100, 500, 500;
         config.visible = true;
@@ -466,16 +481,29 @@ local function is_down(key)
     return bit.band(ffi.C.GetKeyState(key), 0x8000) ~= 0;
 end
 
----Stores a recorded bind. Another action using the same keys loses them.
-local function finish_recording()
-    local action, keys = state.recording.action, state.recording.keys;
-    for _, other in ipairs(ACTIONS) do
-        if (keybinds.same(binds[other.key], keys)) then
-            set_bind(other.key, {});
-        end
+---Feeds a key or button to the bind being set, and stores the bind once it is complete.
+local function record(key, down)
+    local r = state.recording;
+    local result = keybinds.record(r.keys, key, down);
+    if (result == nil) then
+        return;
     end
-    set_bind(action, keys);
     state.recording = nil;
+    if (result == 'done') then
+        -- Another action using the same keys loses them.
+        for _, other in ipairs(ACTIONS) do
+            if (keybinds.same(binds[r.kind][other.key], r.keys)) then
+                set_bind(r.kind, other.key, {});
+            end
+        end
+        set_bind(r.kind, r.action, r.keys);
+    end
+end
+
+local function zoom_by(action, notches)
+    view.set_zoom(state.view, state.view.zoom * view.ZOOM_STEP ^ (action == 'zoom_in' and notches or -notches));
+    config.zoom = state.view.zoom;
+    queue_save();
 end
 
 local function typing()
@@ -488,11 +516,9 @@ ashita.events.register('key', 'cartographyxi_key', function (e)
 
     if (state.recording ~= nil) then
         e.blocked = true;
-        local result = keybinds.record(state.recording.keys, key, down);
-        if (result == 'done') then
-            finish_recording();
-        elseif (result == 'cancel') then
-            state.recording = nil;
+        -- While a controller bind is being set, the keyboard can only cancel it.
+        if (state.recording.kind == 'keys' or keybinds.is_cancel(key)) then
+            record(key, down);
         end
         return;
     end
@@ -500,7 +526,7 @@ ashita.events.register('key', 'cartographyxi_key', function (e)
     if (e.blocked or not down or typing()) then
         return;
     end
-    local action = keybinds.find(binds, key, is_down);
+    local action = keybinds.find(binds.keys, key, is_down);
     if (action == nil) then
         return;
     end
@@ -509,14 +535,56 @@ ashita.events.register('key', 'cartographyxi_key', function (e)
     if (action == 'toggle') then
         -- Holding the keys must not make the map flicker.
         if (not held) then
-            config.visible = not config.visible;
-            queue_save();
+            toggle_map();
         end
     elseif (config.visible) then
-        view.set_zoom(state.view, state.view.zoom * view.ZOOM_STEP ^ (action == 'zoom_in' and 1 or -1));
-        config.zoom = state.view.zoom;
-        queue_save();
+        zoom_by(action, 1);
     end
+end);
+
+---Returns true to keep a button press from the game.
+local function on_button(code, down)
+    state.held_zoom = nil;
+    if (state.recording ~= nil and state.recording.kind == 'buttons') then
+        record(code, down);
+        return true;
+    end
+    if (not down) then
+        return false;
+    end
+
+    local action = keybinds.find_held(binds.buttons, controller.held);
+    if (action == nil) then
+        return false;
+    end
+    if (action == 'toggle') then
+        toggle_map();
+    elseif (config.visible) then
+        zoom_by(action, 1);
+        local now = os.clock();
+        state.held_zoom = { action = action, last = now, starts = now + HOLD_DELAY_SECONDS };
+    end
+    return true;
+end
+
+---Controllers don't repeat a held button the way a keyboard does, so keep zooming here.
+local function update_held_zoom()
+    local h, now = state.held_zoom, os.clock();
+    if (h == nil) then
+        return;
+    end
+    if (now >= h.starts) then
+        zoom_by(h.action, (now - math.max(h.last, h.starts)) * HOLD_ZOOM_PER_SECOND);
+    end
+    h.last = now;
+end
+
+ashita.events.register('xinput_button', 'cartographyxi_xinput', function (e)
+    controller.handle(e, true, on_button);
+end);
+
+ashita.events.register('dinput_button', 'cartographyxi_dinput', function (e)
+    controller.handle(e, false, on_button);
 end);
 
 ashita.events.register('d3d_present', 'cartographyxi_present', function ()
@@ -524,6 +592,7 @@ ashita.events.register('d3d_present', 'cartographyxi_present', function ()
         state.save_at = nil;
         settings.save();
     end
+    update_held_zoom();
     if (not config.visible and not state.settings_open[1]) then
         return;
     end

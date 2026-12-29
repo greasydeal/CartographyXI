@@ -1,10 +1,11 @@
 --[[
 * Key binds made of one or more keys held together, such as Ctrl + M.
 *
-* A bind is a list of Windows virtual key codes. An empty list means it is not set.
+* A bind is a list of Windows virtual key codes, or of controller button codes from controller.lua. An empty list means it is not set.
 --]]
 
 local bit = require 'bit';
+local controller = require 'controller';
 
 local keybinds = {};
 
@@ -38,7 +39,9 @@ local function contains(keys, key)
 end
 
 local function key_name(key)
-    if (NAMES[key] ~= nil) then
+    if (key >= 1000) then
+        return controller.name(key);
+    elseif (NAMES[key] ~= nil) then
         return NAMES[key];
     elseif ((key >= 0x30 and key <= 0x39) or (key >= 0x41 and key <= 0x5A)) then
         return string.char(key);
@@ -91,6 +94,21 @@ local function matches(keys, key, is_down)
     return true;
 end
 
+---Returns the name of the controller bind whose buttons are exactly the ones held, or nil. Being exact keeps
+---a bind on one button from going off when that button is used with a trigger for a macro.
+function keybinds.find_held(binds, held)
+    local keys = {};
+    for code in pairs(held) do
+        table.insert(keys, code);
+    end
+    for name, bind in pairs(binds) do
+        if (#bind > 0 and keybinds.same(bind, keys)) then
+            return name;
+        end
+    end
+    return nil;
+end
+
 ---Returns the name of the bind that a key press completes, or nil. The bind with the most keys wins.
 function keybinds.find(binds, key, is_down)
     local best = nil;
@@ -100,6 +118,10 @@ function keybinds.find(binds, key, is_down)
         end
     end
     return best;
+end
+
+function keybinds.is_cancel(key)
+    return key == ESCAPE;
 end
 
 ---Feeds a key event to a recording: a list that collects keys until one of them is released.

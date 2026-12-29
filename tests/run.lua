@@ -86,6 +86,7 @@ T = function (t) return t; end
 string.args = function (s) local r = {}; for w in s:gmatch('%S+') do table.insert(r, w); end return r; end
 GetPlayerEntity = function () return {}; end
 ashita = {
+    interface_version = 4.3,
     events = { register = function (name, _, f) events[name] = f; end },
     memory = {
         find = function (_, _, sig, offset) local a = signatures[sig:sub(1, 4)]; return a and a + offset or 0; end,
@@ -122,7 +123,7 @@ package.preload['settings'] = function () return {
         for k, v in pairs(d) do saved[k] = v; end
         return saved;
     end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ marker = defaults.marker, keys = defaults.keys, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    reset = function () on_settings(T{ marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -277,12 +278,12 @@ local function key_down(k, held)
 end
 local function key_up(k) pressed[k] = nil; events.key({ wparam = k, lparam = -1073741823, blocked = false }); end
 local function bind(action, ...)
-    ui.click = 'Set##' .. action; present(); ui.click = nil;
+    ui.click = 'Set##keys_' .. action; present(); ui.click = nil;
     for _, k in ipairs({ ... }) do key_down(k); end
     for _, k in ipairs({ ... }) do key_up(k); end
 end
 local function shows(text)
-    for _, t in ipairs(present().texts) do if (t == text) then return true; end end
+    for _, t in ipairs(present(0).texts) do if (t == text) then return true; end end
     return false;
 end
 assert(shows('Show or hide: M') and shows('Zoom in: Not set'), 'M is the default');
@@ -298,10 +299,43 @@ key_down(M); near(saved.zoom, z * 1.15, 'M zooms in'); key_down(M, true); near(s
 key_down(N); near(saved.zoom, z * 1.15, 'M + N zooms out'); key_up(N); key_up(M);
 ui.chat = 0x11; assert(not key_down(M).blocked, 'ignored while typing'); key_up(M); ui.chat = 0; near(saved.zoom, z * 1.15);
 bind('zoom_out', M); assert(shows('Zoom in: Not set') and shows('Zoom out: M'), 'the same keys move to the new action');
-ui.click = 'Set##toggle'; present(); ui.click = nil; key_down(0x1B); key_up(0x1B);
+ui.click = 'Set##keys_toggle'; present(); ui.click = nil; key_down(0x1B); key_up(0x1B);
 assert(shows('Show or hide: Ctrl + M'), 'Escape keeps the old bind');
-ui.click = 'Clear##toggle'; present(); ui.click = nil; assert(shows('Show or hide: Not set'));
+ui.click = 'Clear##keys_toggle'; present(); ui.click = nil; assert(shows('Show or hide: Not set'));
 assert(saved.keys.toggle == '' and saved.keys.zoom_out == '77' and defaults.keys.toggle == '77', 'a cleared bind stays cleared');
+
+-- Controller binds. Xbox: 5 is Back, 15 is Y, 8 is LB, 16 is LT. DirectInput: 32 is the D-pad, 48 is button 1.
+local function pad(event, button, value)
+    local e = { button = button, state = value, blocked = false };
+    events[event](e); return e.blocked;
+end
+local function x(button, value) return pad('xinput_button', button, value); end
+local function d(button, value) return pad('dinput_button', button, value); end
+local function record_pad(action) ui.click = 'Set##buttons_' .. action; present(0); ui.click = nil; end
+record_pad('toggle');
+assert(shows('Show or hide: Hold your buttons, then let go...'));
+assert(x(5, 1) and x(15, 1) and x(15, 0) and x(5, 0), 'the game sees nothing while recording');
+assert(shows('Show or hide: Y + Back') or shows('Show or hide: Back + Y'));
+assert(not x(5, 1) and x(15, 1), 'the press that completes a bind is kept from the game');
+assert(not present(0).drawn, 'Back + Y hides the map');
+assert(x(15, 1), 'a repeat stays blocked'); assert(not present(0).drawn);
+assert(x(15, 0) and not x(5, 0));
+x(5, 1); x(15, 1); x(15, 0); x(5, 0); assert(present(0).drawn, 'and shows it again');
+assert(not x(15, 1)); assert(present(0).drawn, 'Y alone does nothing'); x(15, 0);
+
+record_pad('zoom_in'); x(16, 200); x(16, 10); assert(shows('Zoom in: LT'), 'triggers work, with some slack');
+record_pad('zoom_out'); d(32, 4500); d(32, -1); d(48, 128); d(48, 0);
+assert(shows('Zoom out: D-pad Up + D-pad Right') or shows('Zoom out: D-pad Right + D-pad Up'));
+record_pad('zoom_out'); d(48, 128); d(48, 0); assert(shows('Zoom out: Button 1'));
+assert(not x(18, 30000) and not d(0, 255), 'sticks are ignored');
+z = saved.zoom;
+x(16, 255); near(saved.zoom, z * 1.15); present(0.3); near(saved.zoom, z * 1.15, 'no repeat straight away');
+present(0.6); near(saved.zoom, z * 1.15 ^ (1 + 0.5 * 8), 'holding keeps zooming');
+x(16, 0); z = saved.zoom; present(1); near(saved.zoom, z, 'and stops when let go');
+x(8, 1); x(16, 255); near(saved.zoom, z, 'not with another button held'); x(16, 0); x(8, 0);
+d(48, 128); near(saved.zoom, z / 1.15); d(48, 0);
+record_pad('toggle'); key_down(0x1B); key_up(0x1B); 
+assert(saved.buttons.toggle == '1005,1015', 'Escape cancels a controller bind too');
 -- Settings saved by 0.5: an empty bind gets the new default, and binds the player set are kept.
 local function from_05(toggle, zoom_in)
     saved.keys = { toggle = '77', zoom_in = '', zoom_out = '' };
