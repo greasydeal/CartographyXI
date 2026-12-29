@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.21';
+addon.version   = '0.22';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -484,6 +484,7 @@ local function draw_toolbar(width)
     local settings_width = button_width('Settings');
     local right, used = width, 0; -- Where the current row has to end, and how much of it is taken.
     local right_item = nil;
+    local row = 1;
 
     ---Keeps the right end of the current row for one item, which is drawn once the row is full.
     local function reserve_right(item_width, draw)
@@ -499,6 +500,7 @@ local function draw_toolbar(width)
             right_item();
         end
         right_item, right, used = nil, width, 0;
+        row = row + 1;
     end
 
     ---Makes room for the next control, on this row if it fits.
@@ -513,12 +515,17 @@ local function draw_toolbar(width)
         used = item_width;
     end
 
-    ---Starts a new row if these checkboxes or radio buttons would be split, unless one row can't hold them at all.
-    local function keep_together(labels)
+    ---The width of checkboxes or radio buttons side by side.
+    local function group_width(labels)
         local group = 0;
         for i, label in ipairs(labels) do
             group = group + check_width(label) + (i > 1 and gap or 0);
         end
+        return group;
+    end
+
+    ---Starts a new row if a group of this width would be split, unless one row can't hold it at all.
+    local function keep_together(group)
         if (used > 0 and used + gap + group > right) then
             end_row();
         end
@@ -530,12 +537,12 @@ local function draw_toolbar(width)
         end
     end);
 
-    -- The two sliders share the space that the zoom buttons leave.
-    local presets_width = 0;
+    -- The two sliders share the space that the buttons leave.
+    local buttons_width = gap + button_width('Show whole map');
     for _, preset in ipairs(ZOOM_PRESETS) do
-        presets_width = presets_width + gap + button_width(preset .. 'x');
+        buttons_width = buttons_width + gap + button_width(preset .. 'x');
     end
-    local slider = math.max(SLIDER_MIN, math.min(SLIDER_MAX, (right - presets_width - gap) / 2));
+    local slider = math.max(SLIDER_MIN, math.min(SLIDER_MAX, (right - buttons_width - gap) / 2));
     slider = math.min(slider, right);
 
     place(slider);
@@ -547,30 +554,52 @@ local function draw_toolbar(width)
             set_zoom(preset);
         end
     end
+    place(button_width('Show whole map'));
+    draw_whole_map();
+
+    -- The choice of map images sits beside the opacity slider, and moves to the next row with it.
+    local group = slider;
+    if (state.entry ~= nil) then
+        local labels = { 'Default' };
+        for _, source in ipairs(MAP_SOURCES) do
+            table.insert(labels, source.label);
+        end
+        group = group + gap + group_width(labels);
+    end
+    keep_together(group);
     place(slider);
     imgui.SetNextItemWidth(slider);
     opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
-    end_row();
+    if (state.entry ~= nil) then
+        draw_map_source(function (label) place(check_width(label)); end);
+    end
 
-    -- The reminder goes under Settings, or on a line of its own when the window is too narrow.
+    -- The reminder goes under Settings: on the second row of controls, or on a line of its own when the window is too narrow.
     local hint = close_hint();
     local hint_width = hint ~= nil and text_width(hint) or 0;
     local follow_width = check_width('Follow me');
     local hint_fits = follow_width + gap + hint_width <= width;
-    if (hint ~= nil and hint_fits) then
-        reserve_right(hint_width, function () imgui.TextUnformatted(hint); end);
+    local function draw_hint()
+        imgui.TextUnformatted(hint);
+    end
+    local hint_placed = false;
+    if (hint ~= nil and hint_fits and row > 1 and used + gap + hint_width <= right) then
+        reserve_right(hint_width, draw_hint);
+        hint_placed = true;
+    end
+    end_row();
+    if (hint ~= nil and hint_fits and not hint_placed) then
+        reserve_right(hint_width, draw_hint);
     end
 
     place(follow_width);
     draw_follow();
-    place(button_width('Show whole map'));
-    draw_whole_map();
     place(button_width('Notepad'));
     if (imgui.Button('Notepad')) then
         toggle_notepad();
     end
 
-    keep_together({ 'Party', 'Alliance', 'Markers' });
+    keep_together(group_width({ 'Party', 'Alliance', 'Markers' }));
     place(check_width('Party'));
     show_checkbox('Party', 'show_party');
     place(check_width('Alliance'));
@@ -579,15 +608,6 @@ local function draw_toolbar(width)
     show_checkbox('Markers', 'show_markers');
     if (imgui.IsItemHovered()) then
         tooltip('Your own markers. Right-click the map to add one, or right-click a marker to change it.');
-    end
-
-    if (state.entry ~= nil) then
-        local labels = { 'Default' };
-        for _, source in ipairs(MAP_SOURCES) do
-            table.insert(labels, source.label);
-        end
-        keep_together(labels);
-        draw_map_source(function (label) place(check_width(label)); end);
     end
 
     end_row();
