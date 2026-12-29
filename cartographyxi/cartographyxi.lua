@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.2';
+addon.version   = '0.3';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -17,6 +17,7 @@ local view = require 'view';
 local FLOOR_CHECK_SECONDS = 0.5;
 local SAVE_DELAY_SECONDS = 2;
 local ARROW_SIZE = 9;
+local MIN_WINDOW = 150;
 
 local defaults = T{
     visible = true,
@@ -39,6 +40,8 @@ local state = {
     save_at = nil,
     place_window = true,
     mouse = nil,
+    area = nil,
+    settings_open = { false },
     view = view.new(config.zoom),
 };
 
@@ -86,7 +89,7 @@ local function update_map(player)
     set_map(image ~= nil and entry or nil, image, err);
 end
 
-local function slider(label, key)
+local function opacity_slider(label, key)
     local value = { config[key] * 100 };
     if (imgui.SliderFloat(label, value, 0, 100, '%.0f%%')) then
         config[key] = math.max(0, math.min(1, value[1] / 100));
@@ -94,22 +97,56 @@ local function slider(label, key)
     end
 end
 
-local function draw_menu(area)
-    if (not imgui.BeginPopupContextItem('cartographyxi_menu')) then
-        return;
-    end
-    slider('Map opacity', 'map_opacity');
-    slider('Background opacity', 'background_opacity');
-    if (imgui.Button('Follow me')) then
-        state.view.follow = true;
-    end
-    imgui.SameLine();
-    if (imgui.Button('Show whole map')) then
-        view.fit(state.view, area);
-        config.zoom = state.view.zoom;
+local function size_slider(label, key)
+    local value = { config.window[key] };
+    if (imgui.SliderInt(label, value, MIN_WINDOW, 2000)) then
+        config.window[key] = math.max(MIN_WINDOW, value[1]);
+        state.place_window = true;
         queue_save();
     end
-    imgui.EndPopup();
+end
+
+---Draws the separate settings window.
+local function draw_settings()
+    if (not state.settings_open[1]) then
+        return;
+    end
+    if (imgui.Begin('CartographyXI Settings', state.settings_open, ImGuiWindowFlags_AlwaysAutoResize)) then
+        imgui.Text('Transparency');
+        opacity_slider('Map opacity', 'map_opacity');
+        opacity_slider('Background opacity', 'background_opacity');
+
+        imgui.Separator();
+        imgui.Text('Window size');
+        size_slider('Width', 'w');
+        size_slider('Height', 'h');
+
+        imgui.Separator();
+        imgui.Text('View');
+        local zoom = { state.view.zoom };
+        if (imgui.SliderFloat('Zoom', zoom, view.MIN_ZOOM, view.MAX_ZOOM, '%.2fx')) then
+            view.set_zoom(state.view, zoom[1]);
+            config.zoom = state.view.zoom;
+            queue_save();
+        end
+        local follow = { state.view.follow };
+        if (imgui.Checkbox('Follow me', follow)) then
+            state.view.follow = follow[1];
+        end
+        if (imgui.Button('Show whole map') and state.area ~= nil) then
+            view.fit(state.view, state.area);
+            config.zoom = state.view.zoom;
+            queue_save();
+        end
+
+        imgui.Separator();
+        if (imgui.Button('Reset to defaults')) then
+            -- Raises the settings event below, which swaps in the new settings.
+            settings.reset();
+            state.view.follow = true;
+        end
+    end
+    imgui.End();
 end
 
 ---Pans with a left drag and zooms with the wheel. Runs right after the invisible button covering the map.
@@ -178,7 +215,7 @@ local function draw_window(player)
         imgui.SetNextWindowSize({ config.window.w, config.window.h }, ImGuiCond_Always);
         state.place_window = false;
     end
-    imgui.SetNextWindowSizeConstraints({ 150, 150 }, { 10000, 10000 });
+    imgui.SetNextWindowSizeConstraints({ MIN_WINDOW, MIN_WINDOW }, { 10000, 10000 });
     imgui.SetNextWindowBgAlpha(config.background_opacity);
     imgui.PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
 
@@ -188,13 +225,16 @@ local function draw_window(player)
     imgui.PopStyleVar();
     if (shown) then
         remember_window();
+        if (imgui.Button('Settings')) then
+            state.settings_open[1] = not state.settings_open[1];
+        end
         local x, y = imgui.GetCursorScreenPos();
         local w, h = imgui.GetContentRegionAvail();
         if (w > 0 and h > 0) then
             local area = { x = x, y = y, w = w, h = h };
+            state.area = area;
             imgui.InvisibleButton('cartographyxi_map', { w, h });
             handle_mouse(area);
-            draw_menu(area);
             if (state.image ~= nil) then
                 draw_map(area, player);
             else
@@ -248,8 +288,10 @@ ashita.events.register('command', 'cartographyxi_command', function (e)
         state.place_window = true;
         state.view.follow = true;
         queue_save();
+    elseif (args[2]:lower() == 'settings') then
+        state.settings_open[1] = not state.settings_open[1];
     else
-        say('/cxi shows or hides the map. /cxi reset puts the window back where it started.');
+        say('/cxi shows or hides the map. /cxi settings opens the settings. /cxi reset puts the window back where it started.');
     end
 end);
 
@@ -258,7 +300,7 @@ ashita.events.register('d3d_present', 'cartographyxi_present', function ()
         state.save_at = nil;
         settings.save();
     end
-    if (not config.visible) then
+    if (not config.visible and not state.settings_open[1]) then
         return;
     end
 
@@ -267,8 +309,11 @@ ashita.events.register('d3d_present', 'cartographyxi_present', function ()
     if (player == nil) then
         return;
     end
-    if (state.ready) then
-        update_map(player);
+    if (config.visible) then
+        if (state.ready) then
+            update_map(player);
+        end
+        draw_window(player);
     end
-    draw_window(player);
+    draw_settings();
 end);

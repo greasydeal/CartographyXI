@@ -4,7 +4,7 @@ An [Ashita v4](https://www.ashitaxi.com/) addon for Final Fantasy XI. It shows t
 
 Maps come from the game's own files, so there is nothing else to download. The addon only reads from the game; it changes nothing and sends nothing.
 
-**Status:** first version. It loads in the game; placing you on the map is still being checked there.
+**Status:** the map and your position work in the game.
 
 ## Install
 
@@ -21,7 +21,7 @@ It is written for Ashita 4.30.
 | Drag an edge or corner | Resize it |
 | Mouse wheel over the map | Zoom |
 | Left-drag the map | Look around (stops following you) |
-| Right-click the map | Set transparency, follow yourself again, or show the whole map |
+| **Settings** button, or `/cxi settings` | Open the settings window: transparency, window size, zoom, follow yourself, show the whole map, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 

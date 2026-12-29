@@ -55,10 +55,15 @@ function view.pan(v, dx, dy)
     view.center_on(v, v.x - dx / v.zoom, v.y - dy / v.zoom);
 end
 
+---Zooms around the middle of the window.
+function view.set_zoom(v, zoom)
+    v.zoom = clamp(zoom, view.MIN_ZOOM, view.MAX_ZOOM);
+end
+
 ---Zooms by mouse wheel notches. The map point under the cursor stays put, unless the view follows the player.
 function view.zoom_at(v, area, notches, sx, sy)
     local mx, my = view.screen_to_map(v, area, sx, sy);
-    v.zoom = clamp(v.zoom * view.ZOOM_STEP ^ notches, view.MIN_ZOOM, view.MAX_ZOOM);
+    view.set_zoom(v, v.zoom * view.ZOOM_STEP ^ notches);
     if (not v.follow) then
         local nx, ny = view.screen_to_map(v, area, sx, sy);
         view.center_on(v, v.x + mx - nx, v.y + my - ny);
@@ -68,7 +73,7 @@ end
 ---Shows the whole map in the window.
 function view.fit(v, area)
     v.follow = false;
-    v.zoom = clamp(math.min(area.w, area.h) / view.MAP_SIZE, view.MIN_ZOOM, view.MAX_ZOOM);
+    view.set_zoom(v, math.min(area.w, area.h) / view.MAP_SIZE);
     view.center_on(v, view.MAP_SIZE / 2, view.MAP_SIZE / 2);
 end
 

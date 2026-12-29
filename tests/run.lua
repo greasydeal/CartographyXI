@@ -111,12 +111,14 @@ end
 local saved, on_settings;
 package.preload['settings'] = function () return {
     load = function (d) saved = d; return d; end, save = function () saves = saves + 1; end,
+    reset = function () on_settings(T{ visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
 -- Fake ImGui --------------------------------------------------------------------------------------
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
+ImGuiWindowFlags_AlwaysAutoResize = 64;
 local ui = { win = { 0, 0, 200, 200 }, mouse = { 0, 0 }, wheel = 0 };
 local frame;
 local depth = 0;
@@ -134,7 +136,11 @@ local imgui = {
     SetNextWindowSizeConstraints = function () end,
     SetNextWindowBgAlpha = function (a) frame.bg = a; end,
     PushStyleVar = function () depth = depth + 1; end, PopStyleVar = function () depth = depth - 1; end,
-    Begin = function (_, open) depth = depth + 1; frame.drawn = true; if (ui.close) then open[1] = false; end return true; end,
+    Begin = function (name, open)
+        depth = depth + 1;
+        if (name == 'CartographyXI') then frame.drawn = true; if (ui.close) then open[1] = false; end else frame.settings = true; end
+        return true;
+    end,
     End = function () depth = depth - 1; end,
     GetWindowPos = function () return ui.win[1], ui.win[2]; end,
     GetWindowSize = function () return ui.win[3], ui.win[4]; end,
@@ -147,9 +153,10 @@ local imgui = {
     GetIO = function () return { MouseWheel = ui.wheel }; end,
     GetWindowDrawList = function () return drawlist; end,
     TextWrapped = function (s) frame.text = s; end,
-    BeginPopupContextItem = function () if (ui.menu) then depth = depth + 1; end return ui.menu; end,
-    EndPopup = function () depth = depth - 1; end, SameLine = function () end,
+    Text = function () end, Separator = function () end,
     SliderFloat = function (label, v) if (ui.slide == label) then v[1] = 50; return true; end return false; end,
+    SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
+    Checkbox = function (label, v) if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
     Button = function (label) return ui.click == label; end,
     col32 = function (a, r, g, b) return bit.bor(bit.lshift(a, 24), bit.lshift(b, 16), bit.lshift(g, 8), r); end,
 };
@@ -200,11 +207,17 @@ ui.mouse = { 330, 300 };
 f = present();
 near(f.arrow[1][1], 100 + 250 + 9 + 30, 'drag moves the map');
 ui.active = false;
-ui.menu, ui.click = true, 'Follow me'; f = present(); ui.click = nil;
+assert(not f.settings);
+ui.click = 'Settings'; f = present(); assert(f.settings, 'the button opens the settings window');
+ui.click = 'Follow me'; present(); ui.click = nil; f = present();
 near(f.arrow[1][1], 359, 'follow again');
 ui.slide = 'Map opacity'; present(); ui.slide = nil;
 f = present(); near(saved.map_opacity, 0.5); assert(bit.rshift(f.image.col, 24) == 127);
-ui.menu = false;
+ui.slide = 'Width'; present(); ui.slide = nil; present(); near(ui.win[3], 640, 'width slider'); near(ui.win[4], 500, 'height is kept');
+ui.slide = 'Zoom'; present(); ui.slide = nil; near(saved.zoom, view.MAX_ZOOM, 'zoom slider is limited');
+ui.click = 'Show whole map'; present(); ui.click = nil; near(saved.zoom, 500 / 512, 'whole map fits');
+ui.click = 'Settings'; assert(not present().settings, 'the button closes it again'); ui.click = nil;
+saved.zoom = 1.5; on_settings(saved);
 ui.wheel = 1; present(); ui.wheel = 0; near(saved.zoom, 1.5 * 1.15);
 
 -- Settings are written once things settle.
@@ -226,6 +239,10 @@ local cmd = { command = '/cxi' }; events.command(cmd); assert(cmd.blocked and pr
 events.command({ command = '/CXI reset' }); present(); assert(saved.window.w == 500);
 cmd = { command = '/other' }; events.command(cmd); assert(not cmd.blocked);
 on_settings(saved); present();
+events.command({ command = '/cxi' }); events.command({ command = '/cxi settings' });
+f = present(); assert(f.settings and not f.drawn, 'settings open while the map is hidden');
+ui.click = 'Reset to defaults'; present(); ui.click = nil; f = present();
+assert(f.drawn and f.bg == 0.3 and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
 events.unload(); assert(alive == 0, 'textures freed on unload');
 
 -- A game update that moves the data gives a message, not a crash.
