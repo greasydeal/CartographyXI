@@ -16,9 +16,14 @@ local function clamp(v, lo, hi)
     return math.max(lo, math.min(hi, v));
 end
 
+---Returns how many map units one yalm covers. It differs between maps, as they show areas of different sizes.
+function view.units_per_yalm(entry)
+    return math.abs(entry.scale) / 5;
+end
+
 ---Converts a world position to map units. `y` is the horizontal north/south axis (north is positive).
 function view.world_to_map(entry, x, y)
-    local scale = math.abs(entry.scale) / 5;
+    local scale = view.units_per_yalm(entry);
     return x * scale - entry.offset_x, -y * scale - entry.offset_y;
 end
 

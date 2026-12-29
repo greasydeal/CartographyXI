@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.13';
+addon.version   = '0.14';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -39,6 +39,8 @@ local defaults = T{
     background_opacity = 0.3,
     zoom = 1.5, -- The last zoom used, for maps that have none of their own yet.
     zooms = T{ }, -- Zoom of each map, by zone and floor.
+    match_zoom = false, -- Keep distances the same size on a new map, instead of using that map's own zoom.
+    pixels_per_yalm = 0, -- The size to match. 0 until a map has been shown.
     window = T{ x = 100, y = 100, w = 500, h = 500 },
     marker = T{
         shape = 'Circle',
@@ -116,10 +118,23 @@ local function zoom_key(entry)
     return ('%d_%d'):format(entry.zone, entry.floor);
 end
 
----Applies the zoom last used on the map being shown.
+---Stores how large a yalm is on screen, for matching the zoom of the next map.
+local function remember_scale()
+    if (state.entry ~= nil) then
+        config.pixels_per_yalm = state.view.zoom * view.units_per_yalm(state.entry);
+    end
+end
+
+---Picks the zoom for the map being shown: its own last zoom, or one that matches the previous map.
 local function restore_zoom()
-    local saved = state.entry ~= nil and config.zooms[zoom_key(state.entry)];
-    view.set_zoom(state.view, saved or config.zoom);
+    local entry = state.entry;
+    if (entry ~= nil and config.match_zoom and config.pixels_per_yalm > 0) then
+        -- The stored size stays as it is, so a map that hits a zoom limit does not affect the ones after it.
+        view.set_zoom(state.view, config.pixels_per_yalm / view.units_per_yalm(entry));
+        return;
+    end
+    view.set_zoom(state.view, entry ~= nil and config.zooms[zoom_key(entry)] or config.zoom);
+    remember_scale();
 end
 
 local function say(text)
@@ -147,6 +162,7 @@ local function remember_zoom()
     if (state.entry ~= nil) then
         config.zooms[zoom_key(state.entry)] = state.view.zoom;
     end
+    remember_scale();
     queue_save();
 end
 
@@ -406,6 +422,17 @@ local function draw_settings()
         imgui.Text('Window size');
         size_slider('Width', 'w');
         size_slider('Height', 'h');
+
+        imgui.Separator();
+        imgui.Text('Zoom when the map changes');
+        if (imgui.RadioButton('Use the zoom saved for that map', not config.match_zoom)) then
+            config.match_zoom = false;
+            queue_save();
+        end
+        if (imgui.RadioButton('Match the zoom of the previous map', config.match_zoom)) then
+            config.match_zoom = true;
+            queue_save();
+        end
 
         imgui.Separator();
         draw_marker_settings();

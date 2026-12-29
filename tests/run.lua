@@ -123,7 +123,7 @@ package.preload['settings'] = function () return {
         for k, v in pairs(d) do saved[k] = v; end
         return saved;
     end, save = function () saves = saves + 1; end,
-    reset = function () on_settings(T{ zooms = {}, marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
+    reset = function () on_settings(T{ zooms = {}, match_zoom = false, pixels_per_yalm = 0, marker = defaults.marker, keys = defaults.keys, buttons = defaults.buttons, visible = true, map_opacity = 0.8, background_opacity = 0.3, zoom = 1.5, window = T{ x = 100, y = 100, w = 500, h = 500 } }); end,
     register = function (_, _, f) on_settings = f; end,
 }; end
 
@@ -411,6 +411,21 @@ near(zoom_on(100, 0), 1); near(zoom_on(101, 1), 3); near(zoom_on(101, 2), 5, 'fl
 near(saved.zooms['101_2'], 5, 'and it is saved'); assert(next(defaults.zooms) == nil);
 on_settings(saved); near(zoom_on(101, 2), 5, 'loading settings keeps it');
 zoom_on(101, 1);
+
+-- Or a new map matches the previous one, so a yalm stays the same size on screen.
+-- Zone 100 has scale 4 and zone 101 floor 1 has scale 8, so the same distance needs half the zoom there.
+assert(not present().settings); events.command({ command = '/cxi settings' });
+zoom_on(100, 0); press(3);
+ui.click = 'Match the zoom of the previous map'; present(); ui.click = nil;
+near(zoom_on(100, 0), 3, 'nothing changes until the map does');
+near(zoom_on(101, 1), 1.5, 'matched'); near(zoom_on(100, 0), 3, 'and back');
+near(saved.zooms['101_1'], 3, 'the saved zoom of the map is kept');
+saved.pixels_per_yalm = 0.1; zoom_on(101, 1); near(zoom_on(100, 0), view.MIN_ZOOM, 'limited');
+near(saved.pixels_per_yalm, 0.1, 'the limit does not carry over');
+press(5); near(zoom_on(101, 1), 2.5, 'zooming by hand sets the new size');
+ui.click = 'Use the zoom saved for that map'; present(); ui.click = nil;
+near(zoom_on(101, 2), 5); near(zoom_on(101, 1), 3);
+events.command({ command = '/cxi settings' });
 
 -- Only the checkbox and dragging turn following off.
 saved.marker.shape, saved.marker.size = 'Arrow', 9;

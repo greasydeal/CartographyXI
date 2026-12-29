@@ -32,7 +32,7 @@ It is written for Ashita 4.30.
 
 Controller binds work the same way and start out empty. Xbox (XInput) and other (DirectInput) controllers both work, except for the sticks. A bind only goes off when no other button is held, so it won't clash with macros. The button that completes a combination is kept from the game; the ones pressed before it are not.
 
-Each map, including each floor of a dungeon, remembers its own zoom. A map you have not zoomed yet starts at the last zoom you used.
+Each map, including each floor of a dungeon, remembers its own zoom. A map you have not zoomed yet starts at the last zoom you used. In the settings window you can instead have a new map match the previous one, so that the same distance in the game stays the same size on screen.
 
 Settings are saved for each character.
 
