@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.17';
+addon.version   = '0.18';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -348,39 +348,22 @@ local function draw_whole_map()
     end
 end
 
-local function source_label(key)
-    for _, source in ipairs(MAP_SOURCES) do
-        if (source.key == key) then
-            return source.label;
-        end
-    end
-    return key;
-end
-
----Returns the text for a map's own choice of image. Without one, it follows the settings window.
-local function map_source_text(choice)
-    return choice ~= nil and source_label(choice) or ('Default (%s)'):format(source_label(config.map_source));
-end
-
----Lets the player pick the image for just the map being shown.
-local function draw_map_source()
+---Lets the player pick the image for just the map being shown. Default follows the settings window.
+---`place` makes room for each button, given its label.
+local function draw_map_source(place)
     local id = map_id(state.entry);
-    local current = config.map_sources[id];
-    if (not imgui.BeginCombo('##map_source', 'Map: ' .. map_source_text(current))) then
-        return;
-    end
-    local function option(choice)
-        if (imgui.Selectable(map_source_text(choice), current == choice) and current ~= choice) then
+    local function option(label, choice)
+        place(label);
+        if (imgui.RadioButton(label .. '##map', config.map_sources[id] == choice) and config.map_sources[id] ~= choice) then
             config.map_sources[id] = choice;
             queue_save();
             reload_image();
         end
     end
-    option(nil);
+    option('Default', nil);
     for _, source in ipairs(MAP_SOURCES) do
-        option(source.key);
+        option(source.label, source.key);
     end
-    imgui.EndCombo();
 end
 
 ---Returns the reminder of how to close the map, or nil when nothing is bound to it.
@@ -404,6 +387,10 @@ local function draw_toolbar(width)
     end
     local function button_width(text)
         return text_width(text) + style.FramePadding.x * 2;
+    end
+    ---The width of a checkbox or radio button.
+    local function check_width(text)
+        return imgui.GetFrameHeight() + style.ItemInnerSpacing.x + text_width(text);
     end
 
     local settings_width = button_width('Settings');
@@ -469,7 +456,7 @@ local function draw_toolbar(width)
     -- The reminder goes under Settings, or on a line of its own when the window is too narrow.
     local hint = close_hint();
     local hint_width = hint ~= nil and text_width(hint) or 0;
-    local follow_width = imgui.GetFrameHeight() + style.ItemInnerSpacing.x + text_width('Follow me');
+    local follow_width = check_width('Follow me');
     local hint_fits = follow_width + gap + hint_width <= width;
     if (hint ~= nil and hint_fits) then
         reserve_right(hint_width, function () imgui.TextUnformatted(hint); end);
@@ -480,11 +467,15 @@ local function draw_toolbar(width)
     place(button_width('Show whole map'));
     draw_whole_map();
     if (state.entry ~= nil) then
-        -- Wide enough for the longest choice and the combo box's arrow.
-        local combo = math.min(width, text_width('Map: Default (Original)') + style.FramePadding.x * 2 + imgui.GetFrameHeight());
-        place(combo);
-        imgui.SetNextItemWidth(combo);
-        draw_map_source();
+        -- Start a new row rather than split the choices, unless they don't fit on one row at all.
+        local group = check_width('Default');
+        for _, source in ipairs(MAP_SOURCES) do
+            group = group + gap + check_width(source.label);
+        end
+        if (used + gap + group > right) then
+            end_row();
+        end
+        draw_map_source(function (label) place(check_width(label)); end);
     end
 
     end_row();

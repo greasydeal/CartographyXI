@@ -194,17 +194,17 @@ local imgui = {
     Text = function (s) table.insert(frame.texts, s); end, Separator = function () end,
     SliderFloat = function (label, v) item(label); if (ui.slide == label) then v[1] = 50; return true; end return false; end,
     SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
-    RadioButton = function (label) return ui.click == label; end,
+    RadioButton = function (label, on)
+        if (label:find('##map')) then item(label:sub(1, -6)); if (on) then frame.source = label:sub(1, -6); end end
+        return ui.click == label;
+    end,
     SameLine = function (x) frame.at, frame.same = x, true; end,
     GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 }, ItemInnerSpacing = { x = 4 } }; end,
     GetFrameHeight = function () return 21; end, SetCursorPosX = function (x) frame.at, frame.wrapped = x, true; end,
-    TextUnformatted = function (s) frame.hint, frame.hint_x = s, frame.at; end,
+    TextUnformatted = function (s) frame.hint, frame.hint_x, frame.same = s, frame.at, false; end,
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
-    BeginCombo = function (_, text) item('combo'); frame.combo = text; if (ui.combo) then depth = depth + 1; end return ui.combo; end,
-    EndCombo = function () depth = depth - 1; end,
-    Selectable = function (label) return ui.pick == label; end,
     Checkbox = function (label, v)
         item(label);
         if (label == 'Follow me') then frame.follow = v[1]; end
@@ -414,17 +414,17 @@ assert(closed > 0);
 -- The original map can be picked for every map, or for one map only.
 hd = header(8, 8, 24, 0x0A) .. ('\9'):rep(8 * 8 * 3);
 local function width() present(); return fake_textures[#fake_textures].w; end
-local function pick(label) ui.combo, ui.pick = true, label; present(); ui.combo, ui.pick = nil, nil; return width(); end
-reload(hd); f = present(); assert(f.combo == 'Map: Default (XIPivot)');
+local function pick(label) ui.click = label .. '##map'; present(); ui.click = nil; return width(); end
+reload(hd); f = present(); assert(f.source == 'Default');
 if (f.follow) then ui.click = 'Follow me'; present(); ui.click = nil; end
 ui.active, ui.mouse = true, { 0, 0 }; present(); ui.mouse = { 25, 0 }; present(); ui.active = false;
 local seen = present().image.a[1];
-assert(pick('Original') == 2); f = present(); assert(f.combo == 'Map: Original'); near(f.image.a[1], seen, 'the view stays put');
+assert(pick('Original') == 2); f = present(); assert(f.source == 'Original'); near(f.image.a[1], seen, 'the view stays put');
 assert(saved.map_sources['100_0'] == 'game');
 events.command({ command = '/cxi settings' });
 ui.click = 'Original'; present(); ui.click = nil;
 assert(pick('XIPivot') == 8, 'a map keeps its own choice over the global one');
-assert(pick('Default (Original)') == 2 and saved.map_sources['100_0'] == nil, 'and can follow the global one again');
+assert(pick('Default') == 2 and saved.map_sources['100_0'] == nil, 'and can follow the global one again');
 ui.click = 'XIPivot'; present(); ui.click = nil; assert(width() == 8, 'the global choice applies at once');
 events.command({ command = '/cxi settings' });
 ui.click = 'Follow me'; present(); ui.click = nil;
@@ -449,7 +449,8 @@ near(f.hint_x, 500 - 16 * 7, 'under Settings, on the right');
 assert(hint('17,77', '1005,1015').hint == 'Press Ctrl + M or Back + Y to close');
 assert(hint('', '1005').hint == 'Press Back to close');
 assert(hint('', '').hint == nil, 'nothing bound, nothing shown');
-assert(f.rows[2] == 'Follow me Show whole map' or f.rows[2] == 'Follow me Show whole map combo');
+f = hint('77', ''); assert(f.rows[2] == 'Follow me Show whole map' and f.rows[3] == 'Default XIPivot Original', 'the choices stay together');
+ui.win[3] = 800; f = present(0); assert(f.rows[2] == 'Follow me Show whole map Default XIPivot Original', f.rows[2]);
 hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line in a narrow window');
 
 -- Each map, and each floor of it, remembers its own zoom.
