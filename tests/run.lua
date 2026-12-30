@@ -747,6 +747,15 @@ ui.close_extra = '1'; present(); ui.close_extra = nil; f = present(); assert(not
 -- An extra window switches between the maps of its zone too.
 click('Other maps'); click('##window_101'); click('Other maps'); present(); f = present();
 assert(f.extra['1'] == 'Zone 101 (map 1)' and #f.images == 2);
+-- Its zoom buttons sit over the top middle, with the buttons for the zone's maps below them.
+f = present();
+assert(f.labels['Show whole map'] and f.labels['5x'] and f.labels['Show whole map'][2] < 30);
+local function extra_width() local image = present().images[2]; return (image.b[1] - image.a[1]) / 512; end
+local main_zoom, before_zoom = (present().images[1].b[1] - present().images[1].a[1]) / 512, saved.zoom;
+for _, n in ipairs({ 1, 3, 5 }) do click(n .. 'x##window_1'); near(extra_width(), n, 'preset in the window'); end
+click('Show whole map##window_1'); near(extra_width(), math.min(ui.win[3], ui.win[4]) / 512, 'whole map in the window');
+near((present().images[1].b[1] - present().images[1].a[1]) / 512, main_zoom); assert(saved.zoom == before_zoom, 'the main map is left alone');
+assert(present().labels['Map 1'][2] > present().labels['Show whole map'][2] + 13, 'no overlap');
 click('Map 2##window_1'); present(); f = present(); assert(f.extra['1'] == 'Zone 101 (map 2)' and #f.images == 2 and not f.labels['My map']);
 click('Map 1##window_1'); present(); assert(#present().images == 2);
 ui.close_extra = '1'; present(); ui.close_extra = nil; present();

@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.38';
+addon.version   = '0.39';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -1176,7 +1176,7 @@ local function fill_background(x, y, w, h, opacity)
     imgui.GetWindowDrawList():AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, opacity }));
 end
 
-local floor_buttons; -- Defined below, and used by the extra windows too.
+local centered_buttons, floor_buttons; -- Defined below, and used by the extra windows too.
 
 ---The size of a button over the map.
 local function map_button_size(label)
@@ -1199,46 +1199,53 @@ local function map_button(x, y, label, id, chosen)
     end
 end
 
----Buttons over the top middle of a map, one for each map of its zone, when it has more than one. Rows start at `top`.
----Returns the map picked, if any, and the function that paints the buttons.
-floor_buttons = function (area, entry, id, top)
-    local maps = entry ~= nil and mapdata.zone_maps(entry.zone) or {};
-    local picked, paints = nil, {};
-    local function paint()
-        for _, p in ipairs(paints) do
-            p();
-        end
-    end
-    if (#maps < 2) then
-        return picked, paint;
-    end
-
-    -- Split into rows that fit the width of the map.
+---Buttons over the top middle of a map, each { label, value, chosen }, in as many rows as fit, the first at `top`.
+---Returns the value of the one clicked, if any, the function that paints them, and how many rows they take.
+centered_buttons = function (area, buttons, id, top)
     local rows = { { width = 0 } };
-    for _, map in ipairs(maps) do
-        local label = ('Map %d'):format(map.number);
-        local w = map_button_size(label);
+    for _, button in ipairs(buttons) do
+        local w = map_button_size(button.label);
         local row = rows[#rows];
         if (#row > 0 and row.width + 4 + w > area.w - 8) then
             row = { width = 0 };
             table.insert(rows, row);
         end
         row.width = row.width + (#row > 0 and 4 or 0) + w;
-        table.insert(row, { map = map, label = label, w = w });
+        button.w = w;
+        table.insert(row, button);
     end
+
+    local picked, paints = nil, {};
     for i, row in ipairs(rows) do
         local x = area.x + math.floor((area.w - row.width) / 2);
         local y = top + (i - 1) * (imgui.GetFrameHeight() + 4);
         for _, button in ipairs(row) do
-            local clicked, p = map_button(x, y, button.label, '##' .. id, button.map == entry);
-            table.insert(paints, p);
+            local clicked, paint = map_button(x, y, button.label, '##' .. id, button.chosen);
+            table.insert(paints, paint);
             if (clicked) then
-                picked = button.map;
+                picked = button.value;
             end
             x = x + button.w + 4;
         end
     end
-    return picked, paint;
+    return picked, function ()
+        for _, paint in ipairs(paints) do
+            paint();
+        end
+    end, #rows;
+end
+
+---A button over the top middle of a map for each map of its zone, when it has more than one. Returns as
+---`centered_buttons`, with the map picked.
+floor_buttons = function (area, entry, id, top)
+    local buttons = {};
+    local maps = entry ~= nil and mapdata.zone_maps(entry.zone) or {};
+    if (#maps > 1) then
+        for _, map in ipairs(maps) do
+            table.insert(buttons, { label = ('Map %d'):format(map.number), value = map, chosen = map == entry });
+        end
+    end
+    return centered_buttons(area, buttons, id, top);
 end
 
 ---The buttons over the map. Top left: hiding or showing the toolbar and, while it is hidden and the map has stopped
@@ -1441,7 +1448,18 @@ local function draw_extra_window(window, player)
         if (w > 0 and h > 0) then
             local area = { x = x, y = y, w = w, h = h };
             -- The buttons over the map come first, or the map takes their clicks.
-            local picked, paint = floor_buttons(area, window.entry, 'window_' .. window.number, area.y + 4);
+            local id = 'window_' .. window.number;
+            local tools = { { label = 'Show whole map', value = 'whole' } };
+            for _, preset in ipairs(ZOOM_PRESETS) do
+                table.insert(tools, { label = preset .. 'x', value = preset });
+            end
+            local tool, paint_tools, rows = centered_buttons(area, tools, id, area.y + 4);
+            if (tool == 'whole') then
+                view.fit(window.view, area);
+            elseif (tool ~= nil) then
+                view.set_zoom(window.view, tool);
+            end
+            local picked, paint = floor_buttons(area, window.entry, id, area.y + 4 + rows * (imgui.GetFrameHeight() + 4));
             if (picked ~= nil) then
                 change_window(window, picked);
             end
@@ -1454,6 +1472,7 @@ local function draw_extra_window(window, player)
                 imgui.SetCursorScreenPos({ x + 10, y + h / 2 });
                 imgui.TextWrapped(window.message or 'Waiting for the map...');
             end
+            paint_tools();
             paint();
         end
     end
