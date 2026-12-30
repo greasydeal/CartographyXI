@@ -29,7 +29,7 @@ It is written for Ashita 4.30.
 | Right-click the map | Add a marker with a note there, or change the marker under the mouse |
 | **Notepad** button, or `/cxi notepad` | Open a notepad for the current map |
 | **Party**, **Alliance**, **Markers** | Show or hide party members, alliance members and your own markers |
-| **Hide toolbar** / **Show toolbar**, top left of the map | Hide or bring back the controls |
+| **Hide toolbar** / **Show toolbar**, top left of the map | Hide or bring back the controls. While they are hidden and the map isn't following you, a **Follow me** button appears underneath |
 | **Settings** button, or `/cxi settings` | Open the settings window: toolbar position (top or bottom), toolbar and map background opacity, window size, map images, whether **Follow me** turns back on when you open the map, zoom on new maps, player marker (shape, size, fill, outline), **Default** buttons for window size, background opacity and the player marker, party and alliance colors, key and controller binds, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |

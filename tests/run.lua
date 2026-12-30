@@ -629,6 +629,14 @@ ui.toolbar = 80; ui.win = { 0, 0, 500, 500 }; present(); f = present();
 assert(f.labels['Hide toolbar'] and f.rows[1]:find('Settings$') and f.rows[#f.rows]:find('Follow me$'), f.rows[1]);
 click('Hide toolbar'); f = present(); assert(not saved.show_toolbar and #f.rows == 0 and f.labels['Show toolbar'] and f.image);
 click('Show toolbar'); f = present(); assert(saved.show_toolbar and #f.rows > 0);
+
+-- With the toolbar hidden, a button over the map turns following back on.
+if (not present().follow) then click('Follow me'); end
+click('Hide toolbar'); assert(not present().labels['Follow me'], 'no button while following');
+ui.active, ui.mouse = true, { 50, 50 }; present(); ui.mouse = { 80, 50 }; present(); ui.active = false;
+f = present(); assert(f.labels['Follow me'] and f.labels['Follow me'][2] > f.labels['Show toolbar'][2], 'under Show toolbar');
+click('Follow me'); assert(not present().labels['Follow me'], 'it goes away');
+click('Show toolbar'); f = present(); assert(f.follow and not f.labels['Follow me']);
 events.command({ command = '/cxi settings' }); click('Bottom'); events.command({ command = '/cxi settings' }); present(); f = present();
 assert(saved.toolbar_bottom and f.rows[1]:find('Follow me$') and f.rows[2]:find('Notepad$') and f.rows[3]:find('Settings$'), table.concat(f.rows, ' | '));
 local bar

@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.32';
+addon.version   = '0.33';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -1056,23 +1056,44 @@ local function fill_background(x, y, w, h, opacity)
     imgui.GetWindowDrawList():AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, opacity }));
 end
 
----The toolbar button over the top left corner of the map. Its click area must be made before the map's,
----or the map takes the clicks, and it must be painted after the map, or the map covers it.
-local function toolbar_toggle(area)
-    local label = config.show_toolbar and 'Hide toolbar' or 'Show toolbar';
-    local x, y = area.x + 4, area.y + 4;
-    local w, h = (imgui.CalcTextSize(label)) + 8, imgui.GetFrameHeight();
+---A button over the map, `row` buttons down from its top left corner. Its click area must be made before the map's,
+---or the map takes the clicks, and it must be painted after the map, or the map covers it. Returns whether it was
+---clicked, and the function that paints it.
+local function map_button(area, label, row)
+    local h = imgui.GetFrameHeight();
+    local x, y = area.x + 4, area.y + 4 + row * (h + 4);
+    local w = (imgui.CalcTextSize(label)) + 8;
     imgui.SetCursorScreenPos({ x, y });
-    if (imgui.InvisibleButton(label, { w, h })) then
-        config.show_toolbar = not config.show_toolbar;
-        queue_save();
-    end
+    local clicked = imgui.InvisibleButton(label, { w, h });
     local color = imgui.IsItemHovered() and ImGuiCol_ButtonHovered or ImGuiCol_Button;
-    return function ()
+    return clicked, function ()
         local r, g, b, a = imgui.GetStyleColorVec4(color);
         local draw = imgui.GetWindowDrawList();
         draw:AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, a }));
         draw:AddText({ x + 4, y + (h - select(2, imgui.CalcTextSize(label))) / 2 }, to_color(WHITE), label);
+    end
+end
+
+---The buttons over the map: hiding or showing the toolbar and, while it is hidden and the map has stopped
+---following the player, following again. Returns the function that paints them.
+local function map_buttons(area)
+    local clicked, paint_toggle = map_button(area, config.show_toolbar and 'Hide toolbar' or 'Show toolbar', 0);
+    if (clicked) then
+        config.show_toolbar = not config.show_toolbar;
+        queue_save();
+    end
+    local paint_follow = nil;
+    if (not config.show_toolbar and not state.view.follow) then
+        clicked, paint_follow = map_button(area, 'Follow me', 1);
+        if (clicked) then
+            state.view.follow = true;
+        end
+    end
+    return function ()
+        paint_toggle();
+        if (paint_follow ~= nil) then
+            paint_follow();
+        end
     end
 end
 
@@ -1122,7 +1143,7 @@ local function draw_window(player)
             local area = { x = x, y = y, w = w, h = h };
             state.area = area;
             fill_background(x, y, w, h, config.same_as_toolbar and config.toolbar_opacity or config.background_opacity);
-            local paint_toggle = toolbar_toggle(area);
+            local paint_buttons = map_buttons(area);
             imgui.SetCursorScreenPos({ x, y });
             imgui.InvisibleButton('cartographyxi_map', { w, h });
             handle_mouse(area);
@@ -1133,7 +1154,7 @@ local function draw_window(player)
                 imgui.TextWrapped(state.error or state.message or 'Waiting for the map...');
             end
             draw_close_hint(area);
-            paint_toggle();
+            paint_buttons();
         end
         if (bottom) then
             imgui.SetCursorScreenPos({ top_x, top_y + h });
