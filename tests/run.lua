@@ -224,7 +224,8 @@ local imgui = {
     IsMouseClicked = function (b) return ui.right and b == 1; end, SetKeyboardFocusHere = function () end,
     InputText = function (label, buffer) if (ui.note) then buffer[1] = ui.note; end end,
     InputTextMultiline = function (label, buffer) frame.pad, frame.pad_id = buffer[1], label; if (ui.pad) then buffer[1] = ui.pad; end end,
-    TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end frame.hint, frame.hint_x, frame.same = s, frame.at, false; end,
+    TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end item(s); end,
+    AlignTextToFramePadding = function () end,
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
@@ -458,7 +459,7 @@ assert(alive == 1); reload(nil);
 present(); ui.win[3] = 500; f = present();
 assert(f.rows[1] == '##zoom 1x 3x 5x Show whole map Settings', f.rows[1]); near(f.settings_x, 500 - 64, 'Settings hugs the right side');
 assert(f.rows[2] == '##opacity Default XIPivot Original Notepad', f.rows[2]); near(f.notepad_x, 500 - 64, 'Notepad is under Settings');
-assert(f.rows[3] == 'Follow me Party Alliance Markers', f.rows[3]);
+assert(f.rows[3] == 'Follow me Indicators: Party Alliance Markers', f.rows[3]);
 ui.win[3] = 320; f = present(); assert(f.rows[3] == '##opacity Notepad' and f.rows[4] == 'Default XIPivot Original', 'the choices stay together');
 ui.win[3] = 150; f = present(); assert(f.rows[1] == '##zoom Settings', f.rows[1]); near(f.settings_x, 150 - 64, 'Settings stays');
 
@@ -470,7 +471,7 @@ local function hint(keys, buttons)
 end
 f = hint('77', '');
 local at = f.labels['Press M to close'];
-near(at[1], ui.win[1] + 500 - 16 * 7 - 6); near(at[2], ui.win[2] + 4); assert(f.hint == nil);
+near(at[1], ui.win[1] + 500 - 16 * 7 - 6); near(at[2], ui.win[2] + 4);
 assert(hint('17,77', '1005,1015').labels['Press Ctrl + M or Back + Y to close']);
 assert(hint('', '1005').labels['Press Back to close']);
 for label in pairs(hint('', '').labels) do assert(not label:find('to close'), 'nothing bound, nothing shown'); end
