@@ -162,6 +162,7 @@ package.preload['settings'] = function () return {
 ImGuiCond_FirstUseEver, ImGuiMouseButton_Right, ImGuiInputTextFlags_AllowTabInput = 4, 1, 32;
 ImGuiCol_WindowBg, ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive = 2, 21, 22, 23;
 ImGuiCond_Appearing = 8;
+ImGuiMouseButton_Left, ImGuiHoveredFlags_ChildWindows, ImGuiHoveredFlags_AllowWhenBlockedByActiveItem = 0, 1, 128;
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
@@ -217,8 +218,10 @@ local imgui = {
     GetCursorScreenPos = function () return ui.win[1], (frame.cursor or ui.win[2]) + (frame.drew and ui.toolbar or 0); end,
     SetCursorScreenPos = function (p) frame.cursor, frame.drew = p[2], false; end,
     GetContentRegionAvail = function () return ui.win[3], ui.win[4]; end,
-    InvisibleButton = function (label) return ui.click == label; end,
-    IsItemActive = function () return ui.active; end, IsItemHovered = function () return true; end,
+    InvisibleButton = function (label) frame.last = label; return ui.click == label; end,
+    IsItemActive = function () return ui.active; end,
+    IsItemHovered = function () if (frame.last == 'Other maps') then return ui.on_button; end return true; end,
+    IsWindowHovered = function () return ui.in_menu; end,
     GetMousePos = function () return ui.mouse[1], ui.mouse[2]; end,
     GetIO = function () return { MouseWheel = ui.wheel, WantTextInput = ui.typing or false }; end,
     GetWindowDrawList = function () return drawlist; end,
@@ -234,7 +237,7 @@ local imgui = {
     GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 }, ItemInnerSpacing = { x = 4 } }; end,
     GetFrameHeight = function () return 21; end, SetCursorPosX = function (x) frame.at, frame.wrapped = x, true; end,
     BeginTooltip = function () depth = depth + 1; frame.in_tip = true; end, EndTooltip = function () depth = depth - 1; frame.in_tip = false; end,
-    IsMouseClicked = function (b) return ui.right and b == 1; end, SetKeyboardFocusHere = function () end,
+    IsMouseClicked = function (b) return (ui.right and b == 1) or (ui.left and b == 0); end, SetKeyboardFocusHere = function () end,
     InputText = function (label, buffer) if (ui.note) then buffer[1] = ui.note; end end,
     InputTextMultiline = function (label, buffer) frame.pad, frame.pad_id = buffer[1], label; if (ui.pad) then buffer[1] = ui.pad; end end,
     TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end item(s); end,
@@ -726,6 +729,13 @@ ui.win[3] = 260; f = present(); assert(f.labels['Map 1'][2] > 60, 'below the oth
 printed = {}; events.command({ command = '/cxi maps' });
 assert(#printed == 5 and printed[1]:find('zone 101') and printed[2]:find('floor 1:') and printed[5]:find('floor 3:.*map 1'));
 
+-- Clicking outside the list closes it.
+local function press_mouse(where) ui[where], ui.left = true, true; present(); ui[where], ui.left = nil, nil; return present(); end
+click('Other maps'); assert(present().menu);
+assert(press_mouse('in_menu').menu, 'clicks in the list leave it open');
+assert(press_mouse('on_button').menu, 'its own button does not close and reopen it');
+ui.left = true; present(); ui.left = nil; assert(not present().menu);
+click('Other maps'); ui.right = true; present(); ui.right = false; assert(not present().menu, 'right clicks too');
 local textures = alive;
 click('Other maps'); click('##window_100'); present(); f = present();
 assert(f.menu and f.extra['1'] == 'Zone 100' and #f.images == 2 and alive == textures + 1, 'its own window and image');

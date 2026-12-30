@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.37';
+addon.version   = '0.38';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -156,6 +156,7 @@ local state = {
     windows = {}, -- The extra map windows, each with the same fields as the ones above that the map is drawn from.
     menu_open = { false },
     menu_place = nil,
+    on_menu_button = false, -- Whether the mouse is over the button that opens the list of maps.
     menu = nil, -- Every map, grouped by region. Built the first time it is needed.
     announced = false, -- Whether the chat line saying how to open the map has been printed.
     recording = nil, -- While a bind is being set: { kind, action, keys }.
@@ -1285,6 +1286,7 @@ local function map_buttons(area, player)
         state.menu_open[1] = not state.menu_open[1];
         state.menu_place = { x, y - 4 };
     end
+    state.on_menu_button = imgui.IsItemHovered();
     x = x + w;
     if (state.browse ~= nil) then
         if (add(x + 4, y, 'My map')) then
@@ -1522,6 +1524,12 @@ local function draw_map_menu(player)
     end
     imgui.SetNextWindowSize({ 320, 400 }, ImGuiCond_FirstUseEver);
     if (imgui.Begin('Other maps###cartographyxi_menu', state.menu_open, ImGuiWindowFlags_NoCollapse)) then
+        -- A click anywhere else closes the list. Its button is left to close it, or it would open it straight again.
+        local hover = bit.bor(ImGuiHoveredFlags_ChildWindows, ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        if ((imgui.IsMouseClicked(ImGuiMouseButton_Left) or imgui.IsMouseClicked(ImGuiMouseButton_Right))
+            and not imgui.IsWindowHovered(hover) and not state.on_menu_button) then
+            state.menu_open[1] = false;
+        end
         for _, group in ipairs(state.menu) do
             if (#group.maps > 0) then
                 for _, map in ipairs(group.maps) do
