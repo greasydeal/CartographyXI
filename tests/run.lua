@@ -164,7 +164,6 @@ ImGuiCol_WindowBg, ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActiv
 ImGuiCond_Appearing = 8;
 ImGuiMouseButton_Left, ImGuiHoveredFlags_ChildWindows, ImGuiHoveredFlags_AllowWhenBlockedByActiveItem = 0, 1, 128;
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
-ImGuiChildFlags_Borders = 1;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
 ui = { win = { 0, 0, 200, 200 }, mouse = { 0, 0 }, wheel = 0 };
@@ -241,9 +240,7 @@ local imgui = {
     IsMouseClicked = function (b) return (ui.right and b == 1) or (ui.left and b == 0); end, SetKeyboardFocusHere = function () end,
     InputText = function (label, buffer) if (ui.note) then buffer[1] = ui.note; end end,
     InputTextMultiline = function (label, buffer) frame.pad, frame.pad_id = buffer[1], label; if (ui.pad) then buffer[1] = ui.pad; end end,
-    BeginChild = function () depth = depth + 1; end, EndChild = function () depth = depth - 1; end,
-    PushTextWrapPos = function () frame.wrapping = true; end, PopTextWrapPos = function () frame.wrapping = false; end,
-    TextUnformatted = function (s) if (frame.wrapping) then frame.wrapped = s; return; end if (frame.in_tip) then frame.tip = s; return; end item(s); end,
+    TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end item(s); end,
     BeginDisabled = function (on) depth = depth + 1; frame.disabled, ui.disabled = on, on; end,
     EndDisabled = function () depth = depth - 1; ui.disabled = false; end,
     CollapsingHeader = function (name) table.insert(frame.headers, name); return true; end,
@@ -642,15 +639,7 @@ right_click(f.quad[1], f.quad[2] + 6); click('Delete marker'); present(3);
 assert(not present().quad and stored('markers', '101_1') == '', 'deleted');
 
 -- The notepad keeps a text file for each map.
-click('Notepad'); f = present(); assert(f.notepad == 'Notepad - Zone 101 (map 1)');
--- Word wrap is on to begin with: the note is shown wrapped, and typed in after pressing Edit.
-assert(saved.notepad_wrap == true and not f.pad and f.wrapped == 'Press Edit to write a note for this map.');
-local long = string.rep('word ', 60);
-click('Edit##notepad'); assert(present().pad == ''); ui.pad = long; present(0.1); ui.pad = nil;
-click('Done##notepad'); f = present(); assert(not f.pad and f.wrapped == long, 'shown wrapped, with no line breaks added');
-present(3); assert(stored('notepad', '101_1') == long);
-click('Edit##notepad'); click('Word wrap'); assert(saved.notepad_wrap == false); ui.pad = ''; present(0.1); ui.pad = nil;
-f = present(); assert(f.pad == '' and not f.wrapped, 'without word wrap it is always a box to type in');
+click('Notepad'); f = present(); assert(f.notepad == 'Notepad - Zone 101 (map 1)' and f.pad == '');
 local first_box = f.pad_id;
 ui.pad = 'Line 1\nLine 2'; present(0.1); ui.pad = nil;
 me.zone, floor_now = 100, 0; f = present(); assert(f.pad == '' and f.pad_id ~= first_box, 'the next map has its own box');
@@ -695,7 +684,6 @@ click('Default##toolbar'); assert(saved.toolbar_opacity == 0.35);
 events.command({ command = '/cxi settings' }); ui.toolbar = nil;
 
 -- The toolbar can be hidden from the map, or put under it.
-events.command({ command = '/cxi notepad' }); assert(not present().notepad);
 ui.toolbar = 80; ui.win = { 0, 0, 500, 500 }; present(); f = present();
 assert(f.labels['Hide toolbar'] and f.rows[1]:find('Settings$') and f.rows[#f.rows]:find('Follow me$'), f.rows[1]);
 click('Hide toolbar'); f = present(); assert(not saved.show_toolbar and #f.rows == 0 and f.labels['Show toolbar'] and f.image);

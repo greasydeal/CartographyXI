@@ -23,7 +23,7 @@ Right-click anywhere on the map to leave yourself a note. Pick a shape and color
 
 ## A notepad for every map
 
-Keep your camp notes, drop lists and hard-won lessons where you'll need them. Press **Notepad** and write whatever you like. Each map and floor remembers its own page. With **Word wrap** on, long notes wrap neatly to the window; press **Edit** to type.
+Keep your camp notes, drop lists and hard-won lessons where you'll need them. Press **Notepad** and write whatever you like. Each map and floor remembers its own page.
 
 <img src="docs/notepad.png" alt="The notepad for Buburimu Peninsula" width="385">
 
