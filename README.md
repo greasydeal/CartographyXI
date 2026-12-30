@@ -31,7 +31,7 @@ It is written for Ashita 4.30.
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 
-**M** shows or hides the map. You can change that key, and set keys for zooming in and out. In the settings window, press **Set**, hold the keys you want (up to four, such as Ctrl + M), then let go. Binds are ignored while you type in chat. The game still sees the keys, so pick ones it does not use.
+The map opens the first time you load the addon, and after that it stays open or closed as you left it. Each time the addon loads, the chat log says how to show or hide it. **M** shows or hides the map. You can change that key, and set keys for zooming in and out. In the settings window, press **Set**, hold the keys you want (up to four, such as Ctrl + M), then let go. Binds are ignored while you type in chat. The game still sees the keys, so pick ones it does not use.
 
 Controller binds work the same way and start out empty. Xbox (XInput) and other (DirectInput) controllers both work, except for the sticks. A bind only goes off when no other button is held, so it won't clash with macros. The button that completes a combination is kept from the game; the ones pressed before it are not.
 

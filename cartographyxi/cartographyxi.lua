@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.27';
+addon.version   = '0.28';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -143,6 +143,7 @@ local state = {
     notes_save_at = nil,
     editor = nil, -- While a marker is being added or edited: { marker, is_new, note, place }.
     hover = nil, -- Where the mouse is over the map: { x, y }.
+    announced = false, -- Whether the chat line saying how to open the map has been printed.
     recording = nil, -- While a bind is being set: { kind, action, keys }.
     held_zoom = nil, -- While a controller zoom bind is held: { action, last, starts }.
     view = view.new(config.zoom),
@@ -473,15 +474,21 @@ local function draw_map_source(place)
     end
 end
 
----Returns the reminder of how to close the map, or nil when nothing is bound to it.
-local function close_hint()
+---Returns what is bound to showing or hiding the map, such as 'M or Back', or nil when nothing is.
+local function toggle_binds()
     local names = {};
     for _, kind in ipairs({ 'keys', 'buttons' }) do
         if (#binds[kind].toggle > 0) then
             table.insert(names, keybinds.describe(binds[kind].toggle));
         end
     end
-    return #names > 0 and ('Press %s to close'):format(table.concat(names, ' or ')) or nil;
+    return #names > 0 and table.concat(names, ' or ') or nil;
+end
+
+---Returns the reminder of how to close the map, or nil when nothing is bound to it.
+local function close_hint()
+    local names = toggle_binds();
+    return names ~= nil and ('Press %s to close'):format(names) or nil;
 end
 
 ---Draws the controls above the map: Settings on the right, everything else on the left.
@@ -1206,6 +1213,12 @@ ashita.events.register('d3d_present', 'cartographyxi_present', function ()
         save_notes();
     end
     update_held_zoom();
+    -- Said once the character is in the game, where the chat log shows it and their own binds are loaded.
+    if (not state.announced and mapdata.player() ~= nil) then
+        state.announced = true;
+        local names = toggle_binds();
+        say(names ~= nil and ('Press %s to show or hide the map.'):format(names) or 'Type /cxi to show or hide the map.');
+    end
     if (not config.visible and not state.settings_open[1] and not state.notepad_open[1]) then
         return;
     end

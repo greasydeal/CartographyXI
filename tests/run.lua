@@ -276,9 +276,13 @@ near(v.x, 256, 'the whole map is centered'); near(v.y, 256); assert(v.follow);
 dofile('cartographyxi/cartographyxi.lua');
 events.load();
 assert(#printed == 0);
+me.zoning = 1; events.d3d_present(); assert(#printed == 0, 'not before the character is in the game'); me.zoning = 0;
 
 local f = present();
 assert(f.circle == 4 and not f.arrow, 'the default marker is a small circle');
+assert(f.image, 'the map is open the first time');
+assert(#printed == 1 and printed[1]:find('Press M to show or hide the map.', 1, true));
+present(0); assert(#printed == 1, 'said once'); printed = {};
 saved.marker.shape, saved.marker.size = 'Arrow', 9;
 f = present(0);
 near(ui.win[3], 700, 'default width'); near(ui.win[4], 600, 'default height');
@@ -622,7 +626,7 @@ events.unload(); assert(alive == 0, 'textures freed on unload');
 assert(stored('notepad', '101_1') == 'Last', 'resetting the settings keeps notes, and unloading saves them');
 
 -- A game update that moves the data gives a message, not a crash.
-signatures = {}; events.load(); assert(#printed == 1);
+printed = {}; signatures = {}; events.load(); assert(#printed == 1);
 f = present(); assert(f.text:find('game update'));
 
 os.execute('rm -r ' .. folder);
