@@ -537,6 +537,16 @@ ui.win[3] = 300; f = present(); assert(f.labels['Right click to add or edit mark
 assert(hint('17,77', '1005,1015').labels['Press Ctrl + M or Back + Y to close']);
 assert(hint('', '1005').labels['Press Back to close']);
 for label in pairs(hint('', '').labels) do assert(not label:find('to close'), 'nothing bound, nothing shown'); end
+-- The zoom binds are listed under it, and only the ones that are set.
+local zoom_binds = { saved.keys.zoom_in, saved.keys.zoom_out, saved.buttons.zoom_in, saved.buttons.zoom_out };
+saved.keys.zoom_out, saved.buttons.zoom_in = '', '';
+saved.keys.zoom_in, saved.buttons.zoom_out = '33', '1009'; f = hint('77', '');
+local close_at, in_at, out_at = f.labels['Press M to close'];
+for label, at in pairs(f.labels) do if (label:find('to zoom in$')) then in_at = at; elseif (label:find('to zoom out$')) then out_at = at; end end
+assert(in_at and out_at and close_at[2] < in_at[2] and in_at[2] < out_at[2], 'close, zoom in, zoom out');
+saved.keys.zoom_in, saved.buttons.zoom_out = '', '';
+for label in pairs(hint('77', '').labels) do assert(not label:find('to zoom'), 'unbound zoom is not listed'); end
+saved.keys.zoom_in, saved.keys.zoom_out, saved.buttons.zoom_in, saved.buttons.zoom_out = unpack(zoom_binds);
 hint('77', '');
 
 -- Each map, and each floor of it, remembers its own zoom.

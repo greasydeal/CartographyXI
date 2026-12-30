@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.41';
+addon.version   = '0.42';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -554,21 +554,27 @@ local function draw_map_source(place)
     end
 end
 
----Returns what is bound to showing or hiding the map, such as 'M or Back', or nil when nothing is.
-local function toggle_binds()
+---Returns what is bound to an action, such as 'M or Back', or nil when nothing is.
+local function bound_to(action)
     local names = {};
     for _, kind in ipairs({ 'keys', 'buttons' }) do
-        if (#binds[kind].toggle > 0) then
-            table.insert(names, keybinds.describe(binds[kind].toggle));
+        if (#binds[kind][action] > 0) then
+            table.insert(names, keybinds.describe(binds[kind][action]));
         end
     end
     return #names > 0 and table.concat(names, ' or ') or nil;
 end
 
----Returns the reminder of how to close the map, or nil when nothing is bound to it.
-local function close_hint()
-    local names = toggle_binds();
-    return names ~= nil and ('Press %s to close'):format(names) or nil;
+---The reminders for the map's top right corner: how to close it and zoom it, leaving out what nothing is bound to.
+local function bind_hints()
+    local hints = {};
+    for _, hint in ipairs({ { 'toggle', 'close' }, { 'zoom_in', 'zoom in' }, { 'zoom_out', 'zoom out' } }) do
+        local names = bound_to(hint[1]);
+        if (names ~= nil) then
+            table.insert(hints, ('Press %s to %s'):format(names, hint[2]));
+        end
+    end
+    return hints;
 end
 
 ---Draws the controls above the map: Settings on the right, everything else on the left.
@@ -1177,11 +1183,10 @@ local function draw_over_map(area, text, right, y)
     draw:PopClipRect();
 end
 
----The reminders over the map: how to close it in the top right corner, and how to add markers in the bottom right.
+---The reminders over the map: how to close and zoom it in the top right corner, and how to add markers in the bottom right.
 local function draw_map_hints(area, buttons_right, buttons_top)
-    local hint = close_hint();
-    if (hint ~= nil) then
-        draw_over_map(area, hint, 6, area.y + 4);
+    for i, hint in ipairs(bind_hints()) do
+        draw_over_map(area, hint, 6, area.y + 4 + (i - 1) * (select(2, imgui.CalcTextSize(hint)) + 4));
     end
     if (state.image ~= nil) then
         local text = 'Right click to add or edit markers';
@@ -1310,8 +1315,11 @@ local function map_buttons(area, player)
         for _, map in ipairs(mapdata.zone_maps(state.entry.zone)) do
             width = width + map_button_size(('Map %d'):format(map.number)) + 4;
         end
-        local hint = close_hint();
-        local side = math.max((map_button_size(toggle)), hint ~= nil and (imgui.CalcTextSize(hint)) or 0) + 12;
+        local side = (map_button_size(toggle));
+        for _, hint in ipairs(bind_hints()) do
+            side = math.max(side, (imgui.CalcTextSize(hint)));
+        end
+        side = side + 12;
         local picked, paint = floor_buttons(area, state.entry, 'main', width <= area.w - 2 * side and top or top + 3 * row);
         table.insert(paints, paint);
         if (picked ~= nil) then
@@ -1854,7 +1862,7 @@ ashita.events.register('d3d_present', 'cartographyxi_present', function ()
     -- Said once the character is in the game, where the chat log shows it and their own binds are loaded.
     if (not state.announced and mapdata.player() ~= nil) then
         state.announced = true;
-        local names = toggle_binds();
+        local names = bound_to('toggle');
         say(names ~= nil and ('Press %s to show or hide the map.'):format(names) or 'Type /cxi to show or hide the map.');
     end
     if (not config.visible and not state.settings_open[1] and not state.notepad_open[1] and #state.windows == 0) then
