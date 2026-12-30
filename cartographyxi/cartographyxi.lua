@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.29';
+addon.version   = '0.30';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -51,7 +51,9 @@ local ACTIONS = {
 local defaults = T{
     visible = true,
     map_opacity = 0.8,
-    background_opacity = 0.35,
+    toolbar_opacity = 0.35, -- Background behind the controls above the map.
+    background_opacity = 0.35, -- Background behind the map.
+    same_as_toolbar = false, -- Use the toolbar's background opacity behind the map too.
     zoom = 1.5, -- The zoom of the last map shown.
     zooms = T{ }, -- Zoom of each map, by zone and floor.
     zoom_mode = 'same', -- How a new map gets its zoom. See ZOOM_MODES.
@@ -143,6 +145,7 @@ local state = {
     notes_save_at = nil,
     editor = nil, -- While a marker is being added or edited: { marker, is_new, note, place }.
     hover = nil, -- Where the mouse is over the map: { x, y }.
+    toolbar_height = 0, -- How tall the controls above the map were last drawn.
     announced = false, -- Whether the chat line saying how to open the map has been printed.
     recording = nil, -- While a bind is being set: { kind, action, keys }.
     held_zoom = nil, -- While a controller zoom bind is held: { action, last, starts }.
@@ -636,10 +639,21 @@ local function draw_settings()
         return;
     end
     if (imgui.Begin('CartographyXI Settings', state.settings_open, ImGuiWindowFlags_AlwaysAutoResize)) then
-        opacity_slider('Background opacity', 'background_opacity', '%.0f%%');
-        if (default_button('background')) then
-            config.background_opacity = defaults.background_opacity;
+        local function background_setting(label, key, id)
+            opacity_slider(label, key, '%.0f%%');
+            if (default_button(id)) then
+                config[key] = defaults[key];
+                queue_save();
+            end
+        end
+        background_setting('Toolbar background opacity', 'toolbar_opacity', 'toolbar');
+        local same = { config.same_as_toolbar };
+        if (imgui.Checkbox('Same as toolbar', same)) then
+            config.same_as_toolbar = same[1];
             queue_save();
+        end
+        if (not config.same_as_toolbar) then
+            background_setting('Map background opacity', 'background_opacity', 'background');
         end
 
         imgui.Separator();
@@ -1013,6 +1027,12 @@ local function draw_close_hint(area)
     draw:PopClipRect();
 end
 
+---Fills part of the map window with the theme's window color, as see-through as asked.
+local function fill_background(x, y, w, h, opacity)
+    local r, g, b = imgui.GetStyleColorVec4(ImGuiCol_WindowBg);
+    imgui.GetWindowDrawList():AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, opacity }));
+end
+
 local function draw_window(player)
     if (state.place_window) then
         imgui.SetNextWindowPos({ config.window.x, config.window.y }, ImGuiCond_Always);
@@ -1020,7 +1040,8 @@ local function draw_window(player)
         state.place_window = false;
     end
     imgui.SetNextWindowSizeConstraints({ MIN_WINDOW, MIN_WINDOW }, { 10000, 10000 });
-    imgui.SetNextWindowBgAlpha(config.background_opacity);
+    -- The toolbar and the map each have their own background, so the window itself has none.
+    imgui.SetNextWindowBgAlpha(0);
     imgui.PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
 
     local open = { true };
@@ -1029,12 +1050,18 @@ local function draw_window(player)
     imgui.PopStyleVar();
     if (shown) then
         remember_window();
-        draw_toolbar((imgui.GetContentRegionAvail()));
+        local top_x, top_y = imgui.GetCursorScreenPos();
+        local width = imgui.GetContentRegionAvail();
+        -- The toolbar's background goes under its controls, so its height comes from the frame before.
+        fill_background(top_x, top_y, width, state.toolbar_height, config.toolbar_opacity);
+        draw_toolbar(width);
         local x, y = imgui.GetCursorScreenPos();
         local w, h = imgui.GetContentRegionAvail();
+        state.toolbar_height = y - top_y;
         if (w > 0 and h > 0) then
             local area = { x = x, y = y, w = w, h = h };
             state.area = area;
+            fill_background(x, y, w, h, config.same_as_toolbar and config.toolbar_opacity or config.background_opacity);
             imgui.InvisibleButton('cartographyxi_map', { w, h });
             handle_mouse(area);
             if (state.image ~= nil) then

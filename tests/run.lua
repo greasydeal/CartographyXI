@@ -159,6 +159,7 @@ package.preload['settings'] = function () return {
 
 -- Fake ImGui --------------------------------------------------------------------------------------
 ImGuiCond_FirstUseEver, ImGuiMouseButton_Right, ImGuiInputTextFlags_AllowTabInput = 4, 1, 32;
+ImGuiCol_WindowBg = 2;
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
@@ -172,6 +173,7 @@ local drawlist = {
         frame.image = { id = id, a = a, b = b, col = col };
     end,
     AddText = function (_, at, _, s) frame.labels[s] = at; end,
+    AddRectFilled = function (_, a, b, col) table.insert(frame.rects, { a = a, b = b, alpha = bit.rshift(col, 24) }); end,
     AddTriangleFilled = function (_, a, b, c, col) frame.arrow, frame.fill = { a, b, c }, col; end,
     AddTriangle = function (_, _, _, _, col, width) frame.line, frame.width = col, width; end,
     AddCircleFilled = function (_, at, r, col) table.insert(frame.circles, { at = at, col = col }); frame.circle, frame.fill = r, col; end,
@@ -201,7 +203,11 @@ local imgui = {
     End = function () depth = depth - 1; end,
     GetWindowPos = function () return ui.win[1], ui.win[2]; end,
     GetWindowSize = function () return ui.win[3], ui.win[4]; end,
-    GetCursorScreenPos = function () return ui.win[1], ui.win[2]; end,
+    GetStyleColorVec4 = function () return 0.1, 0.1, 0.1, 1; end,
+    GetCursorScreenPos = function ()
+        frame.cursors = (frame.cursors or 0) + 1;
+        return ui.win[1], ui.win[2] + (frame.cursors > 1 and ui.toolbar or 0);
+    end,
     SetCursorScreenPos = function () end,
     GetContentRegionAvail = function () return ui.win[3], ui.win[4]; end,
     InvisibleButton = function () end,
@@ -244,7 +250,7 @@ package.preload['imgui'] = function () return imgui; end
 
 local function present(seconds)
     clock = clock + (seconds or 1);
-    frame = { texts = {}, rows = {}, circles = {}, labels = {} };
+    frame = { texts = {}, rows = {}, circles = {}, labels = {}, rects = {} };
     events.d3d_present();
     assert(depth == 0, 'unbalanced ImGui calls');
     return frame;
@@ -287,7 +293,7 @@ saved.marker.shape, saved.marker.size = 'Arrow', 9;
 f = present(0);
 near(ui.win[3], 700, 'default width'); near(ui.win[4], 600, 'default height');
 ui.win[3], ui.win[4] = 500, 500; f = present();
-assert(saved.zoom_mode == 'same' and f.image.id == 1000 and f.bg == 0.35);
+assert(saved.zoom_mode == 'same' and f.image.id == 1000 and f.rects[2].alpha == 89);
 near(f.arrow[1][1], 100 + 250 + 9, 'player is centred, facing east');
 near((f.image.b[1] - f.image.a[1]), 512 * 1.5, 'map width on screen');
 assert(bit.rshift(f.image.col, 24) == math.floor(0.8 * 255), 'map opacity');
@@ -598,6 +604,20 @@ stop_following(); assert(not reopen(), 'stays off');
 click('Follow me'); assert(reopen(), 'and stays on');
 click('Always turn it back on'); assert(saved.follow_on_open == true); events.command({ command = '/cxi settings' });
 
+-- The toolbar and the map have their own background opacity.
+local function alpha(v) return math.floor(v * 255 + 0.5); end
+ui.toolbar = 80; present(); f = present();
+local bar, back = f.rects[1], f.rects[2];
+assert(f.bg == 0 and #f.rects == 2 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
+assert(bar.alpha == alpha(0.35) and back.alpha == alpha(0.35));
+events.command({ command = '/cxi settings' });
+ui.slide = 'Toolbar background opacity'; present(); ui.slide = nil; f = present();
+assert(f.rects[1].alpha == alpha(0.5) and f.rects[2].alpha == alpha(0.35) and saved.background_opacity == 0.35);
+click('Same as toolbar'); f = present(); assert(saved.same_as_toolbar and f.rects[2].alpha == alpha(0.5));
+click('Same as toolbar'); assert(present().rects[2].alpha == alpha(0.35), 'its own value is kept');
+click('Default##toolbar'); assert(saved.toolbar_opacity == 0.35);
+events.command({ command = '/cxi settings' }); ui.toolbar = nil;
+
 -- Default buttons put back one thing at a time.
 events.command({ command = '/cxi settings' });
 ui.win[3], ui.win[4] = 700, 400; saved.background_opacity, saved.map_opacity = 0.9, 0.5; present();
@@ -620,7 +640,7 @@ on_settings(saved); present();
 events.command({ command = '/cxi' }); events.command({ command = '/cxi settings' });
 f = present(); assert(f.settings and not f.drawn, 'settings open while the map is hidden');
 ui.click = 'Reset to defaults'; present(); ui.click = nil; f = present();
-assert(f.drawn and f.bg == 0.35 and saved.zoom_mode == 'same' and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
+assert(f.drawn and f.rects[2].alpha == 89 and saved.zoom_mode == 'same' and bit.rshift(f.image.col, 24) == 204, 'defaults are back');
 assert(f.circle == 4 and f.line, 'default marker is back');
 events.unload(); assert(alive == 0, 'textures freed on unload');
 assert(stored('notepad', '101_1') == 'Last', 'resetting the settings keeps notes, and unloading saves them');

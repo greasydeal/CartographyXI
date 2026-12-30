@@ -27,7 +27,7 @@ It is written for Ashita 4.30.
 | Right-click the map | Add a marker with a note there, or change the marker under the mouse |
 | **Notepad** button, or `/cxi notepad` | Open a notepad for the current map |
 | **Party**, **Alliance**, **Markers** | Show or hide party members, alliance members and your own markers |
-| **Settings** button, or `/cxi settings` | Open the settings window: background opacity, window size, map images, whether **Follow me** turns back on when you open the map, zoom on new maps, player marker (shape, size, fill, outline), **Default** buttons for window size, background opacity and the player marker, party and alliance colors, key and controller binds, reset |
+| **Settings** button, or `/cxi settings` | Open the settings window: toolbar and map background opacity, window size, map images, whether **Follow me** turns back on when you open the map, zoom on new maps, player marker (shape, size, fill, outline), **Default** buttons for window size, background opacity and the player marker, party and alliance colors, key and controller binds, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 
