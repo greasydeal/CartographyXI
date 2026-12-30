@@ -19,7 +19,7 @@
 
 Right-click anywhere on the map to leave yourself a note. Pick a shape and color, and choose whether the note stays on screen or waits until you hover. Right-click a marker again to change or remove it.
 
-<img src="docs/map-marker.png" alt="Adding a map marker with a note" width="430">
+<img src="docs/map-marker.png" alt="Adding a map marker with a note" width="520">
 
 ## Every map, wherever you are
 
