@@ -50,6 +50,8 @@ It is made for Ashita 4.30.
 
 **M** opens and closes the map. A bound key is used by the addon only, so the game no longer sees it (in a combination such as Ctrl + M, the game still sees Ctrl).
 
+While the map is open, **.** zooms in and **/** zooms out. To type a command that starts with **/**, press Space to open the chat line first.
+
 | Do this | To |
 | --- | --- |
 | Drag the title bar | Move the window |

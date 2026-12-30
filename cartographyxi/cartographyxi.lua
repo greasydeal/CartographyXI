@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.43';
+addon.version   = '0.44';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -80,7 +80,7 @@ local defaults = T{
         outline_color = T{ 0.0, 0.0, 0.0, 1.0 },
         outline_width = 2,
     },
-    keys = T{ toggle = '77', zoom_in = '', zoom_out = '' }, -- Virtual key codes. 77 is M.
+    keys = T{ toggle = '77', zoom_in = '190', zoom_out = '191' }, -- Virtual key codes: M, period and slash.
     buttons = T{ toggle = '', zoom_in = '', zoom_out = '' }, -- Controller button codes.
 };
 
