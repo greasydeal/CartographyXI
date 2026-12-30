@@ -386,6 +386,36 @@ assert(shows('Show or hide: Ctrl + M'), 'Escape keeps the old bind');
 ui.click = 'Clear##keys_toggle'; present(); ui.click = nil; assert(shows('Show or hide: Not set'));
 assert(saved.keys.toggle == '' and saved.keys.zoom_out == '77' and defaults.keys.toggle == '77', 'a cleared bind stays cleared');
 
+-- The game plays from DirectInput, so bound keys are removed from that too. 50 is M, 29 Ctrl, 49 N.
+local state_data = ffi.new('uint8_t[256]');
+local function game_sees(...)
+    ffi.fill(state_data, 256);
+    for _, code in ipairs({ ... }) do state_data[code] = 0x80; end
+    events.key_state({ data_raw = state_data, size = 256 });
+    local seen = {};
+    for i = 0, 255 do if (state_data[i] ~= 0) then table.insert(seen, i); end end
+    return table.concat(seen, ',');
+end
+local function press_data(code, down) local e = { key = code, down = down ~= false, blocked = false }; events.key_data(e); return e.blocked; end
+bind('toggle', M); ui.chat = 0;
+assert(press_data(50) and not press_data(49), 'the bound key is kept from the game');
+assert(game_sees(50, 49) == '49', 'and stays kept while held'); assert(not press_data(50, false));
+ui.chat = 0x11; assert(not press_data(50) and game_sees(50) == '50', 'typing still works'); ui.chat = 0; game_sees();
+bind('toggle', CTRL, M);
+assert(game_sees(50) == '50', 'M without Ctrl is the game\'s');
+game_sees(); assert(game_sees(29, 50) == '29', 'the combination takes M');
+assert(game_sees(50) == '', 'until M is let go, even if Ctrl goes first'); game_sees(); assert(game_sees(50) == '50');
+pressed[CTRL] = true; assert(press_data(50) and not press_data(29)); press_data(50, false); pressed[CTRL] = nil;
+bind('zoom_out', N); game_sees();
+assert(game_sees(49) == '');
+game_sees(); events.command({ command = '/cxi' }); assert(game_sees(49) == '49' and not press_data(49), 'zoom keys are the game\'s while the map is hidden');
+assert(not key_down(N).blocked); key_up(N); events.command({ command = '/cxi' }); present();
+ui.click = 'Set##keys_toggle'; present(); ui.click = nil;
+assert(press_data(30) and game_sees(30, 50) == '', 'the game gets nothing while a bind is being set');
+key_down(0x1B); key_up(0x1B); game_sees(); assert(game_sees(30) == '30');
+ui.click = 'Clear##keys_toggle'; present(); ui.click = nil; ui.click = 'Clear##keys_zoom_out'; present(); ui.click = nil;
+bind('zoom_out', M);
+
 -- Controller binds. Xbox: 5 is Back, 15 is Y, 8 is LB, 16 is LT. DirectInput: 32 is the D-pad, 48 is button 1.
 local function pad(event, button, value)
     local e = { button = button, state = value, blocked = false };

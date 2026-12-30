@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.33';
+addon.version   = '0.34';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -1249,6 +1249,11 @@ local function typing()
     return (open ~= 0 and open ~= false) or imgui.GetIO().WantTextInput;
 end
 
+---The key binds that do something right now. Zoom binds are left to the game while the map is hidden.
+local function live_binds()
+    return config.visible and binds.keys or { toggle = binds.keys.toggle };
+end
+
 ashita.events.register('key', 'cartographyxi_key', function (e)
     local key, down, held = keybinds.read_event(e.wparam, e.lparam);
 
@@ -1264,7 +1269,7 @@ ashita.events.register('key', 'cartographyxi_key', function (e)
     if (e.blocked or not down or typing()) then
         return;
     end
-    local action = keybinds.find(binds.keys, key, is_down);
+    local action = keybinds.find(live_binds(), key, is_down);
     if (action == nil) then
         return;
     end
@@ -1275,8 +1280,63 @@ ashita.events.register('key', 'cartographyxi_key', function (e)
         if (not held) then
             toggle_map();
         end
-    elseif (config.visible) then
+    else
         zoom_by(action, 1);
+    end
+end);
+
+-- The `key` event above only keeps keys from the chat line. The game plays from DirectInput, which reports each
+-- press in `key_data` and, for as long as it lasts, in `key_state`, so bound keys are removed from both.
+local taken = {}; -- DirectInput codes of the keys being kept from the game until they are released.
+
+---True while a keyboard or controller bind is being set, when the game gets no keys at all.
+local function recording()
+    return state.recording ~= nil;
+end
+
+ashita.events.register('key_data', 'cartographyxi_key_data', function (e)
+    if (e.down == false or e.down == 0) then
+        taken[e.key] = nil;
+        return;
+    end
+    local key = keybinds.from_dik(e.key);
+    if (recording() or (not typing() and key ~= nil and keybinds.claims(live_binds(), key, is_down))) then
+        taken[e.key] = true;
+    end
+    if (taken[e.key]) then
+        e.blocked = true;
+    end
+end);
+
+ashita.events.register('key_state', 'cartographyxi_key_state', function (e)
+    local data = ffi.cast('uint8_t*', e.data_raw);
+    local function held(key)
+        for _, code in ipairs(keybinds.dik(key)) do
+            if (data[code] ~= 0) then
+                return true;
+            end
+        end
+        return false;
+    end
+    local all = recording();
+    local live = not all and not typing() and live_binds() or nil;
+    -- Decide on every key before removing any, as a bind may need two of them.
+    local remove = {};
+    for code = 0, math.min(e.size, 256) - 1 do
+        if (data[code] == 0) then
+            taken[code] = nil;
+        else
+            local key = keybinds.from_dik(code);
+            if (all or (live ~= nil and key ~= nil and keybinds.claims(live, key, held))) then
+                taken[code] = true;
+            end
+            if (taken[code]) then
+                table.insert(remove, code);
+            end
+        end
+    end
+    for _, code in ipairs(remove) do
+        data[code] = 0;
     end
 end);
 
@@ -1292,12 +1352,12 @@ local function on_button(code, down)
     end
 
     local action = keybinds.find_held(binds.buttons, controller.held);
-    if (action == nil) then
+    if (action == nil or (action ~= 'toggle' and not config.visible)) then
         return false;
     end
     if (action == 'toggle') then
         toggle_map();
-    elseif (config.visible) then
+    else
         zoom_by(action, 1);
         local now = os.clock();
         state.held_zoom = { action = action, last = now, starts = now + HOLD_DELAY_SECONDS };

@@ -53,6 +53,48 @@ local function key_name(key)
     return ('Key %d'):format(key);
 end
 
+-- The game reads keys through DirectInput, which numbers them differently: these are its codes for each key.
+local DIK = {
+    [0x08] = { 0x0E }, [0x09] = { 0x0F }, [0x0D] = { 0x1C, 0x9C }, [SHIFT] = { 0x2A, 0x36 }, [CTRL] = { 0x1D, 0x9D },
+    [ALT] = { 0x38, 0xB8 }, [0x13] = { 0xC5 }, [0x14] = { 0x3A }, [ESCAPE] = { 0x01 }, [0x20] = { 0x39 },
+    [0x21] = { 0xC9 }, [0x22] = { 0xD1 }, [0x23] = { 0xCF }, [0x24] = { 0xC7 }, [0x25] = { 0xCB }, [0x26] = { 0xC8 },
+    [0x27] = { 0xCD }, [0x28] = { 0xD0 }, [0x2C] = { 0xB7 }, [0x2D] = { 0xD2 }, [0x2E] = { 0xD3 }, [0x5B] = { 0xDB },
+    [0x5C] = { 0xDC }, [0x6A] = { 0x37 }, [0x6B] = { 0x4E }, [0x6D] = { 0x4A }, [0x6E] = { 0x53 }, [0x6F] = { 0xB5 },
+    [0x90] = { 0x45 }, [0x91] = { 0x46 }, [0xBA] = { 0x27 }, [0xBB] = { 0x0D }, [0xBC] = { 0x33 }, [0xBD] = { 0x0C },
+    [0xBE] = { 0x34 }, [0xBF] = { 0x35 }, [0xC0] = { 0x29 }, [0xDB] = { 0x1A }, [0xDC] = { 0x2B }, [0xDD] = { 0x1B },
+    [0xDE] = { 0x28 },
+};
+-- Runs of keys: the first virtual key code, then the DirectInput code of each key from there on.
+local RUNS = {
+    { 0x30, { 0x0B, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A } }, -- 0 to 9
+    { 0x41, { 0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32, -- A to M
+        0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C } }, -- N to Z
+    { 0x60, { 0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49 } }, -- Num 0 to Num 9
+    { 0x70, { 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x57, 0x58, 0x64, 0x65, 0x66 } }, -- F1 to F15
+};
+for _, run in ipairs(RUNS) do
+    for i, code in ipairs(run[2]) do
+        DIK[run[1] + i - 1] = { code };
+    end
+end
+
+local FROM_DIK = {};
+for key, codes in pairs(DIK) do
+    for _, code in ipairs(codes) do
+        FROM_DIK[code] = key;
+    end
+end
+
+---Returns the DirectInput codes of a key. Keys with a left and a right version have two.
+function keybinds.dik(key)
+    return DIK[key] or {};
+end
+
+---Returns the key with a DirectInput code, or nil.
+function keybinds.from_dik(code)
+    return FROM_DIK[code];
+end
+
 ---Returns a bind as text, with Ctrl, Alt and Shift first.
 function keybinds.describe(keys)
     local names = {};
@@ -118,6 +160,23 @@ function keybinds.find(binds, key, is_down)
         end
     end
     return best;
+end
+
+---Returns whether a key that is down has to be kept from the game: it completes one of the binds, and isn't just
+---the Ctrl, Alt or Shift of it, which the game has already seen by then.
+function keybinds.claims(binds, key, is_down)
+    local name = keybinds.find(binds, key, is_down);
+    if (name == nil) then
+        return false;
+    elseif (not contains(MODIFIERS, key)) then
+        return true;
+    end
+    for _, k in ipairs(binds[name]) do
+        if (not contains(MODIFIERS, k)) then
+            return false;
+        end
+    end
+    return true;
 end
 
 function keybinds.is_cancel(key)
