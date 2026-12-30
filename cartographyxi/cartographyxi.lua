@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.40';
+addon.version   = '0.41';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -64,6 +64,7 @@ local defaults = T{
     map_source = 'pivot', -- Where map images come from. See MAP_SOURCES.
     map_sources = T{ }, -- Maps with a choice of their own, by zone and floor.
     pixels_per_yalm = 0, -- The size to match. 0 until a map has been shown.
+    notepad_wrap = true, -- Show the notepad with long lines wrapped.
     follow_on_open = true, -- Turn Follow me back on each time the map is opened.
     show_party = true,
     show_alliance = true,
@@ -145,6 +146,7 @@ local state = {
     area = nil,
     settings_open = { false },
     notepad_open = { false },
+    notepad_editing = nil, -- The map whose note is being typed while word wrap is on.
     notes = nil, -- What is written on the map being shown: { id, text, markers, unsaved_text, unsaved_markers }.
     notes_save_at = nil,
     editor = nil, -- While a marker is being added or edited: { marker, is_new, note, place }.
@@ -829,6 +831,7 @@ end
 ---Draws the notepad: free text for the map being shown.
 local function draw_notepad()
     if (not state.notepad_open[1]) then
+        state.notepad_editing = nil;
         return;
     end
     local title = 'Notepad';
@@ -841,13 +844,35 @@ local function draw_notepad()
         if (n == nil) then
             imgui.TextWrapped('There is no map here to write notes for.');
         else
-            -- Each map needs its own box: one still being typed in when the map changes would keep the old text.
-            local buffer = { n.text };
-            local size = math.max(NOTEPAD_LENGTH, #n.text + 4096);
-            imgui.InputTextMultiline('##notepad_' .. n.id, buffer, size, { -1, -1 }, ImGuiInputTextFlags_AllowTabInput);
-            if (buffer[1] ~= n.text) then
-                n.text = buffer[1];
-                queue_notes(n, 'unsaved_text');
+            -- ImGui can't wrap lines in a box being typed in, so with word wrap on the note is read and typed
+            -- in turns. Wrapping only changes how it is shown: the text itself is left alone.
+            show_checkbox('Word wrap', 'notepad_wrap');
+            local editing = not config.notepad_wrap or state.notepad_editing == n.id;
+            if (config.notepad_wrap) then
+                imgui.SameLine();
+                if (imgui.Button(editing and 'Done##notepad' or 'Edit##notepad')) then
+                    state.notepad_editing = not editing and n.id or nil;
+                end
+            end
+            if (editing) then
+                -- Each map needs its own box: one still being typed in when the map changes would keep the old text.
+                local buffer = { n.text };
+                local size = math.max(NOTEPAD_LENGTH, #n.text + 4096);
+                imgui.InputTextMultiline('##notepad_' .. n.id, buffer, size, { -1, -1 }, ImGuiInputTextFlags_AllowTabInput);
+                if (buffer[1] ~= n.text) then
+                    n.text = buffer[1];
+                    queue_notes(n, 'unsaved_text');
+                end
+            else
+                imgui.BeginChild('##notepad_view', { -1, -1 }, ImGuiChildFlags_Borders);
+                imgui.PushTextWrapPos(0);
+                if (n.text == '') then
+                    imgui.TextUnformatted('Press Edit to write a note for this map.');
+                else
+                    imgui.TextUnformatted(n.text);
+                end
+                imgui.PopTextWrapPos();
+                imgui.EndChild();
             end
         end
     end
