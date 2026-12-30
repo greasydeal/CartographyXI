@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.45';
+addon.version   = '0.46';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -67,6 +67,7 @@ local defaults = T{
     follow_on_open = true, -- Turn Follow me back on each time the map is opened.
     show_party = true,
     show_alliance = true,
+    far_members = false, -- Ask the server where members are who are too far off to be loaded.
     show_markers = true,
     party_color = T{ 0.3, 0.75, 1.0, 1.0 },
     alliance_color = T{ 0.4, 0.95, 0.45, 1.0 },
@@ -460,6 +461,12 @@ end
 
 local function draw_party_settings()
     imgui.Text('Party and alliance markers');
+    local far = { config.far_members };
+    if (imgui.Checkbox('Show members anywhere in the zone', far)) then
+        config.far_members = far[1];
+        queue_save();
+    end
+    imgui.TextWrapped('Asks the server for positions, as the game\'s own map does, at most every 5 seconds.');
     for i, group in ipairs({ { 'Party color', 'party_color' }, { 'Alliance color', 'alliance_color' } }) do
         if (i > 1) then
             imgui.SameLine();
@@ -1838,6 +1845,49 @@ ashita.events.register('dinput_button', 'cartographyxi_dinput', function (e)
     controller.handle(e, false, on_button);
 end);
 
+-- The game asks the server where members are when its own map is open, and the addon asks the same way for
+-- members too far off to be loaded. No more often than this.
+local MAP_REQUEST_SECONDS = 5;
+local next_request = 0;
+
+---Whether a map of the zone is on screen.
+local function showing(zone)
+    if (config.visible and state.entry ~= nil and state.entry.zone == zone) then
+        return true;
+    end
+    for _, window in ipairs(state.windows) do
+        if (window.entry ~= nil and window.entry.zone == zone) then
+            return true;
+        end
+    end
+    return false;
+end
+
+local function request_members(zone)
+    if (not config.far_members or os.clock() < next_request or not showing(zone)
+        or not mapdata.distant(zone, config.show_party, config.show_alliance)) then
+        return;
+    end
+    next_request = os.clock() + MAP_REQUEST_SECONDS;
+    -- Packet 0x0D2: four bytes of header, which Ashita completes, then the zone.
+    local packet = { 0xD2, 0x04, 0x00, 0x00, bit.band(zone, 0xFF), bit.rshift(zone, 8), 0x00, 0x00 };
+    AshitaCore:GetPacketManager():AddOutgoingPacket(0x0D2, packet);
+end
+
+-- Packet 0x0A0 answers it, one for each member. The server's second coordinate is height.
+ashita.events.register('packet_in', 'cartographyxi_packet_in', function (e)
+    -- The game's own map gets these answers too, so the setting decides whether they are used.
+    if (e.id ~= 0x0A0 or not config.far_members) then
+        return;
+    end
+    local id = struct.unpack('L', e.data, 0x04 + 1);
+    local zone = struct.unpack('H', e.data, 0x08 + 1);
+    local x = struct.unpack('f', e.data, 0x0C + 1);
+    local height = struct.unpack('f', e.data, 0x10 + 1);
+    local y = struct.unpack('f', e.data, 0x14 + 1);
+    mapdata.report(id, zone, x, y, height);
+end);
+
 ashita.events.register('d3d_present', 'cartographyxi_present', function ()
     if (state.save_at ~= nil and os.clock() >= state.save_at) then
         state.save_at = nil;
@@ -1878,6 +1928,7 @@ ashita.events.register('d3d_present', 'cartographyxi_present', function ()
     for _, window in ipairs(state.windows) do
         draw_extra_window(window, player);
     end
+    request_members(player.zone);
     if (config.visible or (state.editor ~= nil and state.editor.popup ~= nil)) then
         draw_marker_editor();
     end

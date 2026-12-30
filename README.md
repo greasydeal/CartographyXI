@@ -10,10 +10,10 @@
 - **Fits your screen.** Resize it, zoom it, make it see-through, or hide the toolbar for a clean map.
 - **Make it your own.** Drop markers on that rare spawn or hard-to-find door, and keep a notepad for every map and floor.
 - **Look ahead.** Browse any other map by region, or pin one open in its own window while you travel.
-- **Find your friends.** See nearby party and alliance members, and hover to see who's who.
+- **Find your friends.** See nearby party and alliance members, or switch on finding them anywhere in your zone. Hover to see who's who.
 - **Keyboard or controller.** Open the map with one press, using whatever keys or buttons suit you.
 - **Your maps, your style.** Uses the game's own maps, or your XIPivot map pack. Switch with a click.
-- **Nothing extra to download,** and nothing sent to the server. It reads what your game already knows.
+- **Nothing extra to download.** Nothing is sent to the server unless you switch on **Show members anywhere in the zone**, which makes the same position request as the game's own map, at most every 5 seconds.
 
 ## Map markers
 
