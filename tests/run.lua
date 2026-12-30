@@ -231,7 +231,7 @@ local imgui = {
     ColorEdit4 = function (label, c) if (ui.slide == label) then c[1], c[2], c[3], c[4] = 1, 0, 0, 1; return true; end return false; end,
     Checkbox = function (label, v)
         item(label);
-        if (label == 'Follow me') then frame.follow = v[1]; end
+        if (label == 'Follow me') then frame.follow, frame.follow_x = v[1], frame.at; end
         if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
     Button = function (label)
         if (label == 'Settings') then frame.settings_x = frame.at; elseif (label == 'Notepad') then frame.notepad_x = frame.at; end
@@ -463,9 +463,9 @@ assert(alive == 1); reload(nil);
 present(); ui.win[3] = 500; f = present();
 assert(f.rows[1] == '##zoom 1x 3x 5x Show whole map Settings', f.rows[1]); near(f.settings_x, 500 - 64, 'Settings hugs the right side');
 assert(f.rows[2] == '##opacity Default XIPivot Original Notepad', f.rows[2]); near(f.notepad_x, 500 - 64, 'Notepad is under Settings');
-assert(f.rows[3] == 'Follow me Indicators: Party Alliance Markers', f.rows[3]);
+assert(f.rows[3] == 'Indicators: Party Alliance Markers Follow me', f.rows[3]); near(f.follow_x, 500 - 88, 'Follow me is under Notepad, against the right side');
 ui.win[3] = 320; f = present(); assert(f.rows[3] == '##opacity Notepad' and f.rows[4] == 'Default XIPivot Original', 'the choices stay together');
-ui.win[3] = 150; f = present(); assert(f.rows[1] == '##zoom Settings', f.rows[1]); near(f.settings_x, 150 - 64, 'Settings stays');
+ui.win[3] = 150; f = present(); assert(f.rows[1] == '##zoom Settings', f.rows[1]); assert(table.concat(f.rows, ' | '):find('Follow me'), 'still there'); near(f.settings_x, 150 - 64, 'Settings stays');
 
 -- The reminder of how to close the map, over its top right corner.
 local function hint(keys, buttons)

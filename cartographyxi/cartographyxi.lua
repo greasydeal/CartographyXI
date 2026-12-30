@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.28';
+addon.version   = '0.29';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -602,8 +602,14 @@ local function draw_toolbar(width)
     end
     end_row();
 
-    place(check_width('Follow me'));
-    draw_follow();
+    -- Follow me goes under Notepad, unless the window is too narrow to share that row.
+    local follow_width = check_width('Follow me');
+    if (text_width('Indicators:') + gap + follow_width <= width) then
+        reserve_right(follow_width, draw_follow);
+    else
+        place(follow_width);
+        draw_follow();
+    end
 
     local indicators = 'Indicators:';
     keep_together(text_width(indicators) + gap + group_width({ 'Party', 'Alliance', 'Markers' }));
