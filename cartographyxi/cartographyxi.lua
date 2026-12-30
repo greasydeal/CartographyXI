@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.31';
+addon.version   = '0.32';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -51,6 +51,8 @@ local ACTIONS = {
 local defaults = T{
     visible = true,
     map_opacity = 0.8,
+    show_toolbar = true,
+    toolbar_bottom = false, -- Put the toolbar under the map instead of over it.
     toolbar_opacity = 0.35, -- Background behind the controls above the map.
     background_opacity = 0.35, -- Background behind the map.
     same_as_toolbar = true, -- Use the toolbar's background opacity behind the map too.
@@ -558,11 +560,18 @@ local function draw_toolbar(width)
         end
     end
 
-    reserve_right(settings_width, function ()
+    -- Down the right side: Settings, Notepad and Follow me, with the ends swapped when the toolbar is at the bottom.
+    local follow_width = check_width('Follow me');
+    local first = { width = settings_width, draw = function ()
         if (imgui.Button('Settings', { settings_width, 0 })) then
             state.settings_open[1] = not state.settings_open[1];
         end
-    end);
+    end };
+    local last = { width = follow_width, draw = draw_follow };
+    if (config.toolbar_bottom and SLIDER_MIN + gap + follow_width <= width) then
+        first, last = last, first;
+    end
+    reserve_right(first.width, first.draw);
 
     -- The two sliders share the space that the buttons leave.
     local buttons_width = gap + button_width('Show whole map');
@@ -605,13 +614,12 @@ local function draw_toolbar(width)
     end
     end_row();
 
-    -- Follow me goes under Notepad, unless the window is too narrow to share that row.
-    local follow_width = check_width('Follow me');
-    if (text_width('Indicators:') + gap + follow_width <= width) then
-        reserve_right(follow_width, draw_follow);
+    -- The last one goes under Notepad, unless the window is too narrow to share that row.
+    if (text_width('Indicators:') + gap + last.width <= width) then
+        reserve_right(last.width, last.draw);
     else
-        place(follow_width);
-        draw_follow();
+        place(last.width);
+        last.draw();
     end
 
     local indicators = 'Indicators:';
@@ -657,6 +665,18 @@ local function draw_settings()
         if (imgui.Checkbox('Same as toolbar', same)) then
             config.same_as_toolbar = same[1];
             queue_save();
+        end
+
+        imgui.Separator();
+        imgui.Text('Toolbar position');
+        for i, choice in ipairs({ { 'Top', false }, { 'Bottom', true } }) do
+            if (i > 1) then
+                imgui.SameLine();
+            end
+            if (imgui.RadioButton(choice[1], config.toolbar_bottom == choice[2])) then
+                config.toolbar_bottom = choice[2];
+                queue_save();
+            end
         end
 
         imgui.Separator();
@@ -1036,6 +1056,35 @@ local function fill_background(x, y, w, h, opacity)
     imgui.GetWindowDrawList():AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, opacity }));
 end
 
+---The toolbar button over the top left corner of the map. Its click area must be made before the map's,
+---or the map takes the clicks, and it must be painted after the map, or the map covers it.
+local function toolbar_toggle(area)
+    local label = config.show_toolbar and 'Hide toolbar' or 'Show toolbar';
+    local x, y = area.x + 4, area.y + 4;
+    local w, h = (imgui.CalcTextSize(label)) + 8, imgui.GetFrameHeight();
+    imgui.SetCursorScreenPos({ x, y });
+    if (imgui.InvisibleButton(label, { w, h })) then
+        config.show_toolbar = not config.show_toolbar;
+        queue_save();
+    end
+    local color = imgui.IsItemHovered() and ImGuiCol_ButtonHovered or ImGuiCol_Button;
+    return function ()
+        local r, g, b, a = imgui.GetStyleColorVec4(color);
+        local draw = imgui.GetWindowDrawList();
+        draw:AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, a }));
+        draw:AddText({ x + 4, y + (h - select(2, imgui.CalcTextSize(label))) / 2 }, to_color(WHITE), label);
+    end
+end
+
+---Draws the toolbar at a height in the window, and measures how tall it is.
+local function show_toolbar(x, y, width)
+    -- The background goes under the controls, so its height comes from the frame before.
+    fill_background(x, y, width, state.toolbar_height, config.toolbar_opacity);
+    draw_toolbar(width);
+    local _, after = imgui.GetCursorScreenPos();
+    state.toolbar_height = after - y;
+end
+
 local function draw_window(player)
     if (state.place_window) then
         imgui.SetNextWindowPos({ config.window.x, config.window.y }, ImGuiCond_Always);
@@ -1054,26 +1103,41 @@ local function draw_window(player)
     if (shown) then
         remember_window();
         local top_x, top_y = imgui.GetCursorScreenPos();
-        local width = imgui.GetContentRegionAvail();
-        -- The toolbar's background goes under its controls, so its height comes from the frame before.
-        fill_background(top_x, top_y, width, state.toolbar_height, config.toolbar_opacity);
-        draw_toolbar(width);
-        local x, y = imgui.GetCursorScreenPos();
-        local w, h = imgui.GetContentRegionAvail();
-        state.toolbar_height = y - top_y;
+        local width, height = imgui.GetContentRegionAvail();
+        if (not config.show_toolbar) then
+            state.toolbar_height = 0;
+        end
+        local bottom = config.show_toolbar and config.toolbar_bottom;
+        local x, y, w, h;
+        if (bottom) then
+            x, y, w, h = top_x, top_y, width, height - state.toolbar_height;
+        else
+            if (config.show_toolbar) then
+                show_toolbar(top_x, top_y, width);
+            end
+            x, y = imgui.GetCursorScreenPos();
+            w, h = imgui.GetContentRegionAvail();
+        end
         if (w > 0 and h > 0) then
             local area = { x = x, y = y, w = w, h = h };
             state.area = area;
             fill_background(x, y, w, h, config.same_as_toolbar and config.toolbar_opacity or config.background_opacity);
+            local paint_toggle = toolbar_toggle(area);
+            imgui.SetCursorScreenPos({ x, y });
             imgui.InvisibleButton('cartographyxi_map', { w, h });
             handle_mouse(area);
             if (state.image ~= nil) then
                 draw_map(area, player);
             else
-                imgui.SetCursorScreenPos({ x + 10, y + 10 });
+                imgui.SetCursorScreenPos({ x + 10, y + h / 2 });
                 imgui.TextWrapped(state.error or state.message or 'Waiting for the map...');
             end
             draw_close_hint(area);
+            paint_toggle();
+        end
+        if (bottom) then
+            imgui.SetCursorScreenPos({ top_x, top_y + h });
+            show_toolbar(top_x, top_y + h, width);
         end
     end
     imgui.End();

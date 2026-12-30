@@ -159,7 +159,7 @@ package.preload['settings'] = function () return {
 
 -- Fake ImGui --------------------------------------------------------------------------------------
 ImGuiCond_FirstUseEver, ImGuiMouseButton_Right, ImGuiInputTextFlags_AllowTabInput = 4, 1, 32;
-ImGuiCol_WindowBg = 2;
+ImGuiCol_WindowBg, ImGuiCol_Button, ImGuiCol_ButtonHovered = 2, 21, 22;
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
@@ -183,6 +183,7 @@ local drawlist = {
 };
 -- Records which controls share a row.
 local function item(name)
+    frame.drew = true;
     local rows = frame.rows;
     if (frame.same and #rows > 0) then rows[#rows] = rows[#rows] .. ' ' .. name; else table.insert(rows, name); end
     frame.same = false;
@@ -204,13 +205,11 @@ local imgui = {
     GetWindowPos = function () return ui.win[1], ui.win[2]; end,
     GetWindowSize = function () return ui.win[3], ui.win[4]; end,
     GetStyleColorVec4 = function () return 0.1, 0.1, 0.1, 1; end,
-    GetCursorScreenPos = function ()
-        frame.cursors = (frame.cursors or 0) + 1;
-        return ui.win[1], ui.win[2] + (frame.cursors > 1 and ui.toolbar or 0);
-    end,
-    SetCursorScreenPos = function () end,
+    -- The cursor moves down past the toolbar once any of its controls have been drawn.
+    GetCursorScreenPos = function () return ui.win[1], (frame.cursor or ui.win[2]) + (frame.drew and ui.toolbar or 0); end,
+    SetCursorScreenPos = function (p) frame.cursor, frame.drew = p[2], false; end,
     GetContentRegionAvail = function () return ui.win[3], ui.win[4]; end,
-    InvisibleButton = function () end,
+    InvisibleButton = function (label) return ui.click == label; end,
     IsItemActive = function () return ui.active; end, IsItemHovered = function () return true; end,
     GetMousePos = function () return ui.mouse[1], ui.mouse[2]; end,
     GetIO = function () return { MouseWheel = ui.wheel, WantTextInput = ui.typing or false }; end,
@@ -611,7 +610,7 @@ click('Always turn it back on'); assert(saved.follow_on_open == true); events.co
 local function alpha(v) return math.floor(v * 255 + 0.5); end
 ui.toolbar = 80; present(); f = present();
 local bar, back = f.rects[1], f.rects[2];
-assert(f.bg == 0 and #f.rects == 2 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
+assert(f.bg == 0 and #f.rects == 3 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
 assert(bar.alpha == alpha(0.35) and back.alpha == alpha(0.35));
 events.command({ command = '/cxi settings' });
 ui.slide = 'Toolbar background opacity'; present(); ui.slide = nil; f = present();
@@ -624,6 +623,21 @@ assert(not f.disabled and f.values['Map background opacity'] == 35);
 click('Same as toolbar'); assert(present().rects[2].alpha == alpha(0.5));
 click('Default##toolbar'); assert(saved.toolbar_opacity == 0.35);
 events.command({ command = '/cxi settings' }); ui.toolbar = nil;
+
+-- The toolbar can be hidden from the map, or put under it.
+ui.toolbar = 80; ui.win = { 0, 0, 500, 500 }; present(); f = present();
+assert(f.labels['Hide toolbar'] and f.rows[1]:find('Settings$') and f.rows[#f.rows]:find('Follow me$'), f.rows[1]);
+click('Hide toolbar'); f = present(); assert(not saved.show_toolbar and #f.rows == 0 and f.labels['Show toolbar'] and f.image);
+click('Show toolbar'); f = present(); assert(saved.show_toolbar and #f.rows > 0);
+events.command({ command = '/cxi settings' }); click('Bottom'); events.command({ command = '/cxi settings' }); present(); f = present();
+assert(saved.toolbar_bottom and f.rows[1]:find('Follow me$') and f.rows[2]:find('Notepad$') and f.rows[3]:find('Settings$'), table.concat(f.rows, ' | '));
+local bar
+for _, rect in ipairs(f.rects) do if (rect.a[2] == 420 and rect.b[2] == 500) then bar = rect; end end
+assert(bar, 'the toolbar is under the map');
+near(f.labels['Hide toolbar'][1], 8, 'the button stays at the top left of the map'); assert(f.labels['Hide toolbar'][2] < 40);
+click('Hide toolbar'); f = present(); assert(#f.rows == 0 and f.labels['Show toolbar']); click('Show toolbar');
+events.command({ command = '/cxi settings' }); click('Top'); events.command({ command = '/cxi settings' }); assert(not saved.toolbar_bottom);
+ui.toolbar = nil; present();
 
 -- Default buttons put back one thing at a time.
 events.command({ command = '/cxi settings' });
