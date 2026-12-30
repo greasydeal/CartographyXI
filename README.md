@@ -2,6 +2,8 @@
 
 An [Ashita v4](https://www.ashitaxi.com/) addon for Final Fantasy XI. It shows the map of your current zone, with your position and facing, in a window you can resize, zoom and make see-through.
 
+![The map window, with the toolbar above the map](docs/map-window.png)
+
 Maps come from the game's own files, so there is nothing else to download. If you use XIPivot, its replacement maps are used in the order you set there. You can switch to the original maps for everything in the settings window, or for a single map with the buttons above it. The addon only reads from the game; it changes nothing and sends nothing.
 
 **Status:** the map and your position work in the game.
@@ -31,6 +33,12 @@ It is written for Ashita 4.30.
 | **Settings** button, or `/cxi settings` | Open the settings window: toolbar position (top or bottom), toolbar and map background opacity, window size, map images, whether **Follow me** turns back on when you open the map, zoom on new maps, player marker (shape, size, fill, outline), **Default** buttons for window size, background opacity and the player marker, party and alliance colors, key and controller binds, reset |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
+
+### Settings window
+
+<img src="docs/settings-window.png" alt="The settings window" width="450">
+
+### Details
 
 The map opens the first time you load the addon, and after that it stays open or closed as you left it. Each time the addon loads, the chat log says how to show or hide it. **M** shows or hides the map. You can change that key, and set keys for zooming in and out. In the settings window, press **Set**, hold the keys you want (up to four, such as Ctrl + M), then let go. Binds are ignored while you type in chat. The game still sees the keys, so pick ones it does not use.
 
