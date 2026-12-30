@@ -27,6 +27,7 @@ local table_ptr = 0;
 local floor_func = nil;
 local floor_self_ptr = 0;
 local index = nil;
+local maps_of = {}; -- The different maps of each zone, in order.
 
 local function s8(v) return v >= 0x80 and v - 0x100 or v; end
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v; end
@@ -112,55 +113,107 @@ function mapdata.floor(p)
     return floor_func(ffi.cast('void*', self), p.x, p.z, p.y);
 end
 
-local function build_index()
+---Reads one row of the game's table.
+local function read_row(i)
     local mem = ashita.memory;
+    local base = table_ptr + i * ENTRY_SIZE;
+    return {
+        zone = mem.read_uint16(base),
+        floor = mem.read_uint8(base + 2),
+        flags = mem.read_uint8(base + 4),
+        scale = s8(mem.read_uint8(base + 5)),
+        dat_offset = mem.read_uint16(base + 8),
+        offset_x = s16(mem.read_uint16(base + 10)),
+        offset_y = s16(mem.read_uint16(base + 12)),
+    };
+end
+
+local function build_index()
     index = {};
+    local floors = {}; -- The entries of each zone, one per floor.
     for i = 0, ENTRY_LIMIT - 1 do
-        local base = table_ptr + i * ENTRY_SIZE;
-        local zone = mem.read_uint16(base);
-        if (zone > 0 and zone < MAX_ZONE) then
-            local floor = mem.read_uint8(base + 2);
-            local key = zone * 256 + floor;
-            local scale = s8(mem.read_uint8(base + 5));
-            local dat_base = DAT_BASE[bit.band(mem.read_uint8(base + 4), 0x0F)];
-            if (index[key] == nil and scale ~= 0 and dat_base ~= nil) then
+        local row = read_row(i);
+        if (row.zone > 0 and row.zone < MAX_ZONE) then
+            local key = row.zone * 256 + row.floor;
+            local dat_base = DAT_BASE[bit.band(row.flags, 0x0F)];
+            if (index[key] == nil and row.scale ~= 0 and dat_base ~= nil) then
                 index[key] = {
-                    zone = zone,
-                    floor = floor,
-                    scale = scale,
-                    dat = dat_base + mem.read_uint16(base + 8),
-                    offset_x = s16(mem.read_uint16(base + 10)),
-                    offset_y = s16(mem.read_uint16(base + 12)),
+                    zone = row.zone,
+                    floor = row.floor,
+                    scale = row.scale,
+                    dat = dat_base + row.dat_offset,
+                    offset_x = row.offset_x,
+                    offset_y = row.offset_y,
                 };
+                floors[row.zone] = floors[row.zone] or {};
+                table.insert(floors[row.zone], index[key]);
             end
         end
     end
+
+    -- The floor numbers are the game's own, with gaps. Some floors also use one and the same map. So the maps of a
+    -- zone are the different ones, counted in floor order, and every floor that shares a map leads to it.
+    maps_of = {};
+    for zone, entries in pairs(floors) do
+        table.sort(entries, function (a, b) return a.floor < b.floor; end);
+        local maps, seen = {}, {};
+        for _, entry in ipairs(entries) do
+            local same = ('%d %d %d %d'):format(entry.dat, entry.scale, entry.offset_x, entry.offset_y);
+            if (seen[same] == nil) then
+                seen[same] = entry;
+                table.insert(maps, entry);
+                entry.number = #maps;
+            end
+            index[zone * 256 + entry.floor] = seen[same];
+        end
+        maps_of[zone] = maps;
+    end
+end
+
+local function ready()
+    if (table_ptr ~= 0 and index == nil) then
+        build_index();
+    end
+    return table_ptr ~= 0;
 end
 
 ---Returns the map entry for a zone and floor, or nil if the game has no map for it.
 function mapdata.entry(zone, floor)
-    if (table_ptr == 0 or floor < 0 or floor > 255) then
+    if (not ready() or floor < 0 or floor > 255) then
         return nil;
-    end
-    if (index == nil) then
-        build_index();
     end
     return index[zone * 256 + floor];
 end
 
----Returns every map the game has, ordered by zone and floor.
-function mapdata.list()
-    if (table_ptr == 0) then
-        return {};
-    end
-    if (index == nil) then
-        build_index();
-    end
+---Returns the maps of a zone, in order. Empty when it has none.
+function mapdata.zone_maps(zone)
+    return ready() and maps_of[zone] or {};
+end
+
+---Returns every zone that has a map.
+function mapdata.zones()
     local result = {};
-    for _, entry in pairs(index) do
-        table.insert(result, entry);
+    if (ready()) then
+        for zone in pairs(maps_of) do
+            table.insert(result, zone);
+        end
+        table.sort(result);
     end
-    table.sort(result, function (a, b) return a.zone * 256 + a.floor < b.zone * 256 + b.floor; end);
+    return result;
+end
+
+---Returns everything the game's table lists for a zone, including rows that are not shown, to help find out why a
+---map is missing.
+function mapdata.rows(zone)
+    local result = {};
+    if (table_ptr ~= 0) then
+        for i = 0, ENTRY_LIMIT - 1 do
+            local row = read_row(i);
+            if (row.zone == zone) then
+                table.insert(result, row);
+            end
+        end
+    end
     return result;
 end
 

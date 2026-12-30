@@ -48,7 +48,8 @@ It is made for Ashita 4.30.
 | **Show whole map** | Fit the full map in the window |
 | Left-drag the map | Look around (stops following you) |
 | Right-click the map | Add a marker with a note there, or change the marker under the mouse |
-| **Other maps**, bottom right of the map | Look at any map, listed by region. The small window icon beside a map opens it in its own window |
+| **Map 1**, **Map 2**, ... top of the map | Switch between the maps of a zone that has several |
+| **Other maps**, bottom left of the map | Look at any zone's map, listed by region. The small window icon beside a zone opens it in its own window |
 | **My map**, beside it | Go back to the map you are on |
 | **Notepad** button, or `/cxi notepad` | Open a notepad for the current map |
 | **Party**, **Alliance**, **Markers** | Show or hide party members, alliance members and your own markers |

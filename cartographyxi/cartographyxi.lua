@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.36';
+addon.version   = '0.37';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -257,6 +257,16 @@ local function go_home()
     state.browse, state.fit = nil, false;
     state.find_player = true;
     reload_image();
+end
+
+---Shows a map in the main window. Picking the one the player is on goes back to following them there.
+local function view_map(entry, player)
+    local floor = entry.zone == player.zone and mapdata.floor(player) or nil;
+    if (floor ~= nil and mapdata.entry(player.zone, floor) == entry) then
+        go_home();
+    elseif (entry ~= state.browse) then
+        browse(entry);
+    end
 end
 
 local function toggle_map()
@@ -803,10 +813,15 @@ local function map_name(entry)
     if (name == nil or name == '') then
         name = ('zone %d'):format(entry.zone);
     end
-    if (entry.floor > 0) then
-        name = ('%s (map %d)'):format(name, entry.floor);
+    if (#mapdata.zone_maps(entry.zone) > 1) then
+        name = ('%s (map %d)'):format(name, entry.number);
     end
     return name;
+end
+
+local function zone_name(zone)
+    local name = AshitaCore:GetResourceManager():GetString('zones.names', zone);
+    return (name ~= nil and name ~= '') and name or ('zone %d'):format(zone);
 end
 
 ---Draws the notepad: free text for the map being shown.
@@ -1028,6 +1043,12 @@ local function draw_note_markers(draw, pane, area)
     end
 end
 
+---Whether a player is on a map of the zone they are in.
+local function on_map(position, entry)
+    local floor = mapdata.floor(position);
+    return floor ~= nil and mapdata.entry(entry.zone, floor) == entry;
+end
+
 ---Draws party and alliance members who are on the map being shown. Returns the name of one under the mouse.
 local function draw_members(draw, pane, area)
     if (not config.show_party and not config.show_alliance) then
@@ -1040,7 +1061,7 @@ local function draw_members(draw, pane, area)
         if (member.alliance) then
             show = config.show_alliance;
         end
-        if (show and mapdata.floor(member) == pane.entry.floor) then
+        if (show and on_map(member, pane.entry)) then
             local x, y = view.map_to_screen(pane.view, area, view.world_to_map(pane.entry, member.x, member.y));
             draw_marker(draw, {
                 shape = 'Circle', size = size, fill = true,
@@ -1066,7 +1087,7 @@ local function draw_map(pane, area, player)
     local same_zone = player ~= nil and player.zone == entry.zone;
     local px, py;
     -- The player's own map is picked by their floor already. Any other map has to be checked against it.
-    if (same_zone and ((pane == state and state.browse == nil) or mapdata.floor(player) == entry.floor)) then
+    if (same_zone and ((pane == state and state.browse == nil) or on_map(player, entry))) then
         px, py = view.world_to_map(entry, player.x, player.y);
         -- A new map starts at the player even when not following, as the old position means nothing on it.
         if (v.follow or pane.find_player) then
@@ -1124,19 +1145,19 @@ local function draw_over_map(area, text, right, y)
 end
 
 ---The reminders over the map: how to close it in the top right corner, and how to add markers in the bottom right.
-local function draw_map_hints(area, buttons_left, buttons_top)
+local function draw_map_hints(area, buttons_right, buttons_top)
     local hint = close_hint();
     if (hint ~= nil) then
         draw_over_map(area, hint, 6, area.y + 4);
     end
     if (state.image ~= nil) then
-        -- Kept clear of the window's resize grip, which shares this corner.
         local text = 'Right click to add or edit markers';
         local tw, th = imgui.CalcTextSize(text);
-        local right, y = area.x + area.w - buttons_left + 8, area.y + area.h - th - 4;
-        -- Left of the buttons, or above them when the map is too narrow for both.
-        if (right + tw > area.w) then
-            right, y = 20, buttons_top - th - 4;
+        -- Kept clear of the window's resize grip, which shares this corner.
+        local right, y = 20, area.y + area.h - th - 4;
+        -- Above the buttons when the map is too narrow to have them beside it.
+        if (area.x + area.w - right - tw < buttons_right + 8) then
+            y = buttons_top - th - 4;
         end
         draw_over_map(area, text, right, y);
     end
@@ -1154,6 +1175,8 @@ local function fill_background(x, y, w, h, opacity)
     imgui.GetWindowDrawList():AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, opacity }));
 end
 
+local floor_buttons; -- Defined below, and used by the extra windows too.
+
 ---The size of a button over the map.
 local function map_button_size(label)
     return (imgui.CalcTextSize(label)) + 8, imgui.GetFrameHeight();
@@ -1161,11 +1184,12 @@ end
 
 ---A button over the map. Its click area must be made before the map's, or the map takes the clicks, and it must be
 ---painted after the map, or the map covers it. Returns whether it was clicked, and the function that paints it.
-local function map_button(x, y, label)
+local function map_button(x, y, label, id, chosen)
     local w, h = map_button_size(label);
     imgui.SetCursorScreenPos({ x, y });
-    local clicked = imgui.InvisibleButton(label, { w, h });
-    local color = imgui.IsItemHovered() and ImGuiCol_ButtonHovered or ImGuiCol_Button;
+    local clicked = imgui.InvisibleButton(label .. (id or ''), { w, h });
+    local color = (chosen and ImGuiCol_ButtonActive)
+        or (imgui.IsItemHovered() and ImGuiCol_ButtonHovered or ImGuiCol_Button);
     return clicked, function ()
         local r, g, b, a = imgui.GetStyleColorVec4(color);
         local draw = imgui.GetWindowDrawList();
@@ -1174,10 +1198,53 @@ local function map_button(x, y, label)
     end
 end
 
+---Buttons over the top middle of a map, one for each map of its zone, when it has more than one. Rows start at `top`.
+---Returns the map picked, if any, and the function that paints the buttons.
+floor_buttons = function (area, entry, id, top)
+    local maps = entry ~= nil and mapdata.zone_maps(entry.zone) or {};
+    local picked, paints = nil, {};
+    local function paint()
+        for _, p in ipairs(paints) do
+            p();
+        end
+    end
+    if (#maps < 2) then
+        return picked, paint;
+    end
+
+    -- Split into rows that fit the width of the map.
+    local rows = { { width = 0 } };
+    for _, map in ipairs(maps) do
+        local label = ('Map %d'):format(map.number);
+        local w = map_button_size(label);
+        local row = rows[#rows];
+        if (#row > 0 and row.width + 4 + w > area.w - 8) then
+            row = { width = 0 };
+            table.insert(rows, row);
+        end
+        row.width = row.width + (#row > 0 and 4 or 0) + w;
+        table.insert(row, { map = map, label = label, w = w });
+    end
+    for i, row in ipairs(rows) do
+        local x = area.x + math.floor((area.w - row.width) / 2);
+        local y = top + (i - 1) * (imgui.GetFrameHeight() + 4);
+        for _, button in ipairs(row) do
+            local clicked, p = map_button(x, y, button.label, '##' .. id, button.map == entry);
+            table.insert(paints, p);
+            if (clicked) then
+                picked = button.map;
+            end
+            x = x + button.w + 4;
+        end
+    end
+    return picked, paint;
+end
+
 ---The buttons over the map. Top left: hiding or showing the toolbar and, while it is hidden and the map has stopped
----following the player, following again. Bottom right: the list of other maps and, while one of them is shown, the
----way back. Returns the function that paints them, and the left and top edges of the bottom ones.
-local function map_buttons(area)
+---following the player, following again. Top middle: the maps of the zone. Bottom left: the list of other maps and,
+---while another map is shown, the way back. Returns the function that paints them, and the right and top edges of the
+---bottom ones.
+local function map_buttons(area, player)
     local paints = {};
     local function add(x, y, label)
         local clicked, paint = map_button(x, y, label);
@@ -1186,7 +1253,8 @@ local function map_buttons(area)
     end
     local left, top = area.x + 4, area.y + 4;
     local row = imgui.GetFrameHeight() + 4;
-    if (add(left, top, config.show_toolbar and 'Hide toolbar' or 'Show toolbar')) then
+    local toggle = config.show_toolbar and 'Hide toolbar' or 'Show toolbar';
+    if (add(left, top, toggle)) then
         config.show_toolbar = not config.show_toolbar;
         queue_save();
     end
@@ -1196,18 +1264,33 @@ local function map_buttons(area)
         end
     end
 
-    -- Clear of the window's resize grip.
+    if (state.entry ~= nil) then
+        -- In the top row when they fit between the button on the left and the reminder on the right, else below.
+        local width = -4;
+        for _, map in ipairs(mapdata.zone_maps(state.entry.zone)) do
+            width = width + map_button_size(('Map %d'):format(map.number)) + 4;
+        end
+        local hint = close_hint();
+        local side = math.max((map_button_size(toggle)), hint ~= nil and (imgui.CalcTextSize(hint)) or 0) + 12;
+        local picked, paint = floor_buttons(area, state.entry, 'main', width <= area.w - 2 * side and top or top + 3 * row);
+        table.insert(paints, paint);
+        if (picked ~= nil) then
+            view_map(picked, player);
+        end
+    end
+
     local w, h = map_button_size('Other maps');
-    local x, y = area.x + area.w - 20 - w, area.y + area.h - h - 4;
+    local x, y = left, area.y + area.h - h - 4;
     if (add(x, y, 'Other maps')) then
         state.menu_open[1] = not state.menu_open[1];
-        state.menu_place = { x + w, y - 4 };
+        state.menu_place = { x, y - 4 };
     end
+    x = x + w;
     if (state.browse ~= nil) then
-        x = x - 4 - map_button_size('My map');
-        if (add(x, y, 'My map')) then
+        if (add(x + 4, y, 'My map')) then
             go_home();
         end
+        x = x + 4 + map_button_size('My map');
     end
     return function ()
         for _, paint in ipairs(paints) do
@@ -1262,7 +1345,7 @@ local function draw_window(player)
             local area = { x = x, y = y, w = w, h = h };
             state.area = area;
             fill_background(x, y, w, h, config.same_as_toolbar and config.toolbar_opacity or config.background_opacity);
-            local paint_buttons, buttons_left, buttons_top = map_buttons(area);
+            local paint_buttons, buttons_right, buttons_top = map_buttons(area, player);
             imgui.SetCursorScreenPos({ x, y });
             imgui.InvisibleButton('cartographyxi_map', { w, h });
             handle_mouse(state, area);
@@ -1272,7 +1355,7 @@ local function draw_window(player)
                 imgui.SetCursorScreenPos({ x + 10, y + h / 2 });
                 imgui.TextWrapped(state.error or state.message or 'Waiting for the map...');
             end
-            draw_map_hints(area, buttons_left, buttons_top);
+            draw_map_hints(area, buttons_right, buttons_top);
             paint_buttons();
         end
         if (bottom) then
@@ -1289,16 +1372,31 @@ local function draw_window(player)
 end
 
 local function open_window(entry)
-    local id = map_id(entry);
+    local used = {};
     for _, window in ipairs(state.windows) do
-        if (window.id == id) then
+        if (window.entry == entry) then
             window.focus = true;
             return;
         end
+        used[window.number] = true;
+    end
+    -- Numbers name the windows for ImGui, which remembers where each was, so they are reused.
+    local number = 1;
+    while (used[number]) do
+        number = number + 1;
     end
     local v = view.new(1);
     v.follow = false;
-    table.insert(state.windows, { id = id, entry = entry, view = v, open = { true }, fit = true, reload = true });
+    table.insert(state.windows, {
+        number = number, id = map_id(entry), entry = entry, view = v, open = { true }, fit = true, reload = true,
+    });
+end
+
+---Shows another map in an extra window.
+local function change_window(window, entry)
+    if (entry ~= window.entry) then
+        window.id, window.entry, window.fit, window.reload = map_id(entry), entry, true, true;
+    end
 end
 
 ---Frees closed windows and loads the images of new ones. Must run before anything is drawn, like `set_map`.
@@ -1320,8 +1418,9 @@ local function update_windows()
     end
 end
 
-local function draw_extra_window(window, number, player)
-    imgui.SetNextWindowPos({ config.window.x + 30 * number, config.window.y + 30 * number }, ImGuiCond_FirstUseEver);
+local function draw_extra_window(window, player)
+    local offset = 30 * window.number;
+    imgui.SetNextWindowPos({ config.window.x + offset, config.window.y + offset }, ImGuiCond_FirstUseEver);
     imgui.SetNextWindowSize({ 400, 420 }, ImGuiCond_FirstUseEver);
     imgui.SetNextWindowSizeConstraints({ MIN_WINDOW, MIN_WINDOW }, { 10000, 10000 });
     imgui.SetNextWindowBgAlpha(config.same_as_toolbar and config.toolbar_opacity or config.background_opacity);
@@ -1331,7 +1430,7 @@ local function draw_extra_window(window, number, player)
     end
     imgui.PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
     local flags = bit.bor(ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse);
-    local title = ('%s###cartographyxi_map_%s'):format(map_name(window.entry), window.id);
+    local title = ('%s###cartographyxi_window_%d'):format(map_name(window.entry), window.number);
     local shown = imgui.Begin(title, window.open, flags);
     imgui.PopStyleVar();
     if (shown) then
@@ -1339,14 +1438,21 @@ local function draw_extra_window(window, number, player)
         local w, h = imgui.GetContentRegionAvail();
         if (w > 0 and h > 0) then
             local area = { x = x, y = y, w = w, h = h };
-            imgui.InvisibleButton('cartographyxi_map_' .. window.id, { w, h });
+            -- The buttons over the map come first, or the map takes their clicks.
+            local picked, paint = floor_buttons(area, window.entry, 'window_' .. window.number, area.y + 4);
+            if (picked ~= nil) then
+                change_window(window, picked);
+            end
+            imgui.SetCursorScreenPos({ x, y });
+            imgui.InvisibleButton('cartographyxi_window_map_' .. window.number, { w, h });
             handle_mouse(window, area);
             if (window.image ~= nil) then
                 draw_map(window, area, player);
             else
-                imgui.SetCursorScreenPos({ x + 10, y + 10 });
+                imgui.SetCursorScreenPos({ x + 10, y + h / 2 });
                 imgui.TextWrapped(window.message or 'Waiting for the map...');
             end
+            paint();
         end
     end
     imgui.End();
@@ -1365,18 +1471,24 @@ local function build_menu()
     end
     local other = { name = 'Other', maps = {} };
     table.insert(groups, other);
-    for _, entry in ipairs(mapdata.list()) do
-        table.insert((region_of[entry.zone] or other).maps, { entry = entry, name = map_name(entry), id = map_id(entry) });
+    for _, zone in ipairs(mapdata.zones()) do
+        table.insert((region_of[zone] or other).maps, { zone = zone, name = zone_name(zone) });
     end
     for _, group in ipairs(groups) do
         table.sort(group.maps, function (a, b)
-            if (a.entry.zone == b.entry.zone) then
-                return a.entry.floor < b.entry.floor;
+            if (a.name == b.name) then
+                return a.zone < b.zone;
             end
             return a.name < b.name;
         end);
     end
     return groups;
+end
+
+---The map of a zone to show first: the player's own when they are there.
+local function first_map(zone, player)
+    local floor = zone == player.zone and mapdata.floor(player) or nil;
+    return floor ~= nil and mapdata.entry(zone, floor) or mapdata.zone_maps(zone)[1];
 end
 
 ---A small button showing one window in front of another. Returns true when clicked.
@@ -1406,31 +1518,27 @@ local function draw_map_menu(player)
     end
     state.menu = state.menu or build_menu();
     if (state.menu_place ~= nil) then
-        imgui.SetNextWindowPos(state.menu_place, ImGuiCond_Appearing, { 1, 1 });
+        imgui.SetNextWindowPos(state.menu_place, ImGuiCond_Appearing, { 0, 1 });
     end
     imgui.SetNextWindowSize({ 320, 400 }, ImGuiCond_FirstUseEver);
     if (imgui.Begin('Other maps###cartographyxi_menu', state.menu_open, ImGuiWindowFlags_NoCollapse)) then
         for _, group in ipairs(state.menu) do
             if (#group.maps > 0) then
                 for _, map in ipairs(group.maps) do
-                    if (map.entry.zone == player.zone) then
+                    if (map.zone == player.zone) then
                         imgui.SetNextItemOpen(true, ImGuiCond_Appearing);
                         break;
                     end
                 end
                 if (imgui.CollapsingHeader(group.name)) then
                     for _, map in ipairs(group.maps) do
-                        if (window_button(map.id)) then
-                            open_window(map.entry);
+                        if (window_button(map.zone)) then
+                            open_window(first_map(map.zone, player));
                         end
                         imgui.SameLine();
-                        if (imgui.Selectable(map.name .. '##' .. map.id, state.entry == map.entry)) then
-                            -- Picking the map the player is on goes back to following them there.
-                            if (map.entry.zone == player.zone and map.entry.floor == mapdata.floor(player)) then
-                                go_home();
-                            else
-                                browse(map.entry);
-                            end
+                        local shown = state.entry ~= nil and state.entry.zone == map.zone;
+                        if (imgui.Selectable(map.name .. '##' .. map.zone, shown)) then
+                            view_map(first_map(map.zone, player), player);
                             state.menu_open[1] = false;
                         end
                     end
@@ -1488,6 +1596,18 @@ ashita.events.register('command', 'cartographyxi_command', function (e)
         queue_save();
     elseif (args[2]:lower() == 'settings') then
         state.settings_open[1] = not state.settings_open[1];
+    elseif (args[2]:lower() == 'maps') then
+        -- What the game lists for this zone, for finding out why a map is missing.
+        local player = mapdata.player();
+        if (player ~= nil) then
+            local rows = mapdata.rows(player.zone);
+            say(('%s: zone %d, you are on floor %s.'):format(zone_name(player.zone), player.zone, tostring(mapdata.floor(player))));
+            for _, row in ipairs(rows) do
+                local entry = mapdata.entry(row.zone, row.floor);
+                say(('floor %d: flags %02X, scale %d, file %d, offset %d %d, %s'):format(row.floor, row.flags, row.scale,
+                    row.dat_offset, row.offset_x, row.offset_y, entry and ('map %d'):format(entry.number) or 'not shown'));
+            end
+        end
     elseif (args[2]:lower() == 'notepad') then
         toggle_notepad();
     else
@@ -1700,8 +1820,8 @@ ashita.events.register('d3d_present', 'cartographyxi_present', function ()
         draw_window(player);
         draw_map_menu(player);
     end
-    for number, window in ipairs(state.windows) do
-        draw_extra_window(window, number, player);
+    for _, window in ipairs(state.windows) do
+        draw_extra_window(window, player);
     end
     if (config.visible or (state.editor ~= nil and state.editor.popup ~= nil)) then
         draw_marker_editor();
