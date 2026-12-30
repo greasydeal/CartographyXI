@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.25';
+addon.version   = '0.26';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -64,7 +64,7 @@ local defaults = T{
     show_markers = true,
     party_color = T{ 0.3, 0.75, 1.0, 1.0 },
     alliance_color = T{ 0.4, 0.95, 0.45, 1.0 },
-    window = T{ x = 100, y = 100, w = 500, h = 500 },
+    window = T{ x = 100, y = 100, w = 700, h = 600 },
     marker = T{
         shape = 'Circle',
         size = 4,
@@ -576,48 +576,27 @@ local function draw_toolbar(width)
 
     end_row();
 
-    -- Opacity and the choice of map images have a row of their own.
-    local group = slider;
+    -- Opacity and the choice of map images have a row of their own, with Notepad under Settings.
+    reserve_right(settings_width, function ()
+        if (imgui.Button('Notepad', { settings_width, 0 })) then
+            toggle_notepad();
+        end
+    end);
+    place(slider);
+    imgui.SetNextItemWidth(slider);
+    opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
     if (state.entry ~= nil) then
         local labels = { 'Default' };
         for _, source in ipairs(MAP_SOURCES) do
             table.insert(labels, source.label);
         end
-        group = group + gap + group_width(labels);
-    end
-
-    -- The reminder goes under Settings: on that row if there is room, else on the next one, or on a line of its own
-    -- when the window is too narrow.
-    local hint = close_hint();
-    local hint_width = hint ~= nil and text_width(hint) or 0;
-    local follow_width = check_width('Follow me');
-    local hint_fits = follow_width + gap + hint_width <= width;
-    local function draw_hint()
-        imgui.TextUnformatted(hint);
-    end
-    local hint_placed = hint ~= nil and group + gap + hint_width <= width;
-    if (hint_placed) then
-        reserve_right(hint_width, draw_hint);
-    end
-
-    place(slider);
-    imgui.SetNextItemWidth(slider);
-    opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
-    if (state.entry ~= nil) then
+        keep_together(group_width(labels));
         draw_map_source(function (label) place(check_width(label)); end);
     end
     end_row();
 
-    if (hint ~= nil and hint_fits and not hint_placed) then
-        reserve_right(hint_width, draw_hint);
-    end
-
-    place(follow_width);
+    place(check_width('Follow me'));
     draw_follow();
-    place(button_width('Notepad'));
-    if (imgui.Button('Notepad')) then
-        toggle_notepad();
-    end
 
     keep_together(group_width({ 'Party', 'Alliance', 'Markers' }));
     place(check_width('Party'));
@@ -631,11 +610,6 @@ local function draw_toolbar(width)
     end
 
     end_row();
-
-    if (hint ~= nil and not hint_fits and not hint_placed) then
-        imgui.SetCursorPosX(math.max(0, width - hint_width));
-        imgui.TextUnformatted(hint);
-    end
 end
 
 ---Draws the separate settings window.
@@ -1007,6 +981,21 @@ local function remember_window()
     end
 end
 
+---Writes the reminder of how to close the map over its top right corner.
+local function draw_close_hint(area)
+    local hint = close_hint();
+    if (hint == nil) then
+        return;
+    end
+    local x = math.max(area.x, area.x + area.w - (imgui.CalcTextSize(hint)) - 6);
+    local y = area.y + 4;
+    local draw = imgui.GetWindowDrawList();
+    draw:PushClipRect({ area.x, area.y }, { area.x + area.w, area.y + area.h }, true);
+    draw:AddText({ x + 1, y + 1 }, to_color(BLACK), hint);
+    draw:AddText({ x, y }, to_color(WHITE), hint);
+    draw:PopClipRect();
+end
+
 local function draw_window(player)
     if (state.place_window) then
         imgui.SetNextWindowPos({ config.window.x, config.window.y }, ImGuiCond_Always);
@@ -1037,6 +1026,7 @@ local function draw_window(player)
                 imgui.SetCursorScreenPos({ x + 10, y + 10 });
                 imgui.TextWrapped(state.error or state.message or 'Waiting for the map...');
             end
+            draw_close_hint(area);
         end
     end
     imgui.End();

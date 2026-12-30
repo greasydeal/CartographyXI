@@ -171,7 +171,7 @@ local drawlist = {
         for _, t in ipairs(fake_textures) do assert(t.addr ~= id or not t.freed, 'drew a freed texture'); end
         frame.image = { id = id, a = a, b = b, col = col };
     end,
-    AddText = function (_, _, _, s) frame.labels[s] = true; end,
+    AddText = function (_, at, _, s) frame.labels[s] = at; end,
     AddTriangleFilled = function (_, a, b, c, col) frame.arrow, frame.fill = { a, b, c }, col; end,
     AddTriangle = function (_, _, _, _, col, width) frame.line, frame.width = col, width; end,
     AddCircleFilled = function (_, at, r, col) table.insert(frame.circles, { at = at, col = col }); frame.circle, frame.fill = r, col; end,
@@ -233,7 +233,7 @@ local imgui = {
         if (label == 'Follow me') then frame.follow = v[1]; end
         if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
     Button = function (label)
-        if (label == 'Settings') then frame.settings_x = frame.at; end
+        if (label == 'Settings') then frame.settings_x = frame.at; elseif (label == 'Notepad') then frame.notepad_x = frame.at; end
         item(label);
         return ui.click == label;
     end,
@@ -280,7 +280,8 @@ local f = present();
 assert(f.circle == 4 and not f.arrow, 'the default marker is a small circle');
 saved.marker.shape, saved.marker.size = 'Arrow', 9;
 f = present(0);
-near(ui.win[3], 500, 'default width'); near(ui.win[4], 500, 'default height');
+near(ui.win[3], 700, 'default width'); near(ui.win[4], 600, 'default height');
+ui.win[3], ui.win[4] = 500, 500; f = present();
 assert(saved.zoom_mode == 'same' and f.image.id == 1000 and f.bg == 0.35);
 near(f.arrow[1][1], 100 + 250 + 9, 'player is centred, facing east');
 near((f.image.b[1] - f.image.a[1]), 512 * 1.5, 'map width on screen');
@@ -456,28 +457,24 @@ assert(alive == 1); reload(nil);
 -- The controls above the map fit the window, wrapping onto more rows when it is narrow.
 present(); ui.win[3] = 500; f = present();
 assert(f.rows[1] == '##zoom 1x 3x 5x Show whole map Settings', f.rows[1]); near(f.settings_x, 500 - 64, 'Settings hugs the right side');
-assert(f.rows[2] == '##opacity Default XIPivot Original', f.rows[2]);
-assert(f.rows[3]:find('^Follow me Notepad'), f.rows[3]);
-ui.win[3] = 1200; f = present(); assert(f.rows[1] == '##zoom 1x 3x 5x Show whole map Settings' and f.rows[2] == '##opacity Default XIPivot Original', f.rows[1]);
-ui.win[3] = 260; f = present(); assert(f.rows[1] == '##zoom 1x 3x 5x Settings' and f.rows[2] == 'Show whole map' and f.rows[3]:find('^##opacity Default'), f.rows[2]); near(f.settings_x, 260 - 64);
+assert(f.rows[2] == '##opacity Default XIPivot Original Notepad', f.rows[2]); near(f.notepad_x, 500 - 64, 'Notepad is under Settings');
+assert(f.rows[3] == 'Follow me Party Alliance Markers', f.rows[3]);
+ui.win[3] = 320; f = present(); assert(f.rows[3] == '##opacity Notepad' and f.rows[4] == 'Default XIPivot Original', 'the choices stay together');
 ui.win[3] = 150; f = present(); assert(f.rows[1] == '##zoom Settings', f.rows[1]); near(f.settings_x, 150 - 64, 'Settings stays');
 
--- The reminder of how to close the map.
+-- The reminder of how to close the map, over its top right corner.
 local function hint(keys, buttons)
     saved.keys.toggle, saved.buttons.toggle = keys, buttons;
     on_settings(saved); ui.win[3] = 500;
     present(0); ui.win[3] = 500; return present(0);
 end
-f = hint('77', ''); assert(f.hint == 'Press M to close' and not f.wrapped);
-near(f.hint_x, 500 - 16 * 7, 'under Settings, on the right');
-assert(hint('17,77', '1005,1015').hint == 'Press Ctrl + M or Back + Y to close');
-assert(hint('', '1005').hint == 'Press Back to close');
-assert(hint('', '').hint == nil, 'nothing bound, nothing shown');
-f = hint('77', ''); assert(f.rows[2] == '##opacity Default XIPivot Original' and f.rows[3] == 'Follow me Notepad Party Alliance Markers', f.rows[3]);
-near(f.hint_x, 500 - 16 * 7, 'on the second row');
-ui.win[3] = 1200; f = present(0); assert(f.rows[2] == '##opacity Default XIPivot Original' and f.rows[3] == 'Follow me Notepad Party Alliance Markers', f.rows[2]);
-near(f.hint_x, 1200 - 16 * 7);
-hint('77', ''); ui.win[3] = 200; assert(present(0).wrapped, 'gets its own line in a narrow window');
+f = hint('77', '');
+local at = f.labels['Press M to close'];
+near(at[1], ui.win[1] + 500 - 16 * 7 - 6); near(at[2], ui.win[2] + 4); assert(f.hint == nil);
+assert(hint('17,77', '1005,1015').labels['Press Ctrl + M or Back + Y to close']);
+assert(hint('', '1005').labels['Press Back to close']);
+for label in pairs(hint('', '').labels) do assert(not label:find('to close'), 'nothing bound, nothing shown'); end
+hint('77', '');
 
 -- Each map, and each floor of it, remembers its own zoom.
 local function zoom_on(zone, floor) me.zone, floor_now = zone, floor; f = present(); return (f.image.b[1] - f.image.a[1]) / 512; end
@@ -563,10 +560,10 @@ f = present(); assert(not f.editor and f.labels['Rare 100% spawn\there'] and f.q
 near(f.quad[1], px); near(f.quad[2], py - 6); assert(f.tip:find('Rare'));
 present(3); assert(stored('markers', '101_1'):find('Diamond\tFF4D40\t1\tRare 100%% spawn here\n$'), 'saved');
 right_click(px + 3, py); assert(present().quad); click('Circle##note'); f = present(); assert(not f.quad and #f.circles == alone + 1); click('Diamond##note'); click('Show the note on the map'); click('Done');
-f = present(); assert(f.quad and not next(f.labels) and f.tip:find('Rare'), 'the hidden note still shows under the mouse');
+f = present(); assert(f.quad and not f.labels['Rare 100% spawn\there'] and f.tip:find('Rare'), 'the hidden note still shows under the mouse');
 local z = saved.zoom; click('1x'); f = present(); near(f.quad[1], ui.win[1] + 250 + (px - ui.win[1] - 250) / z, 'stays in place on the map');
 me.zone, floor_now = 100, 0; f = present(); assert(not f.quad, 'other maps have their own');
-me.zone, floor_now = 101, 1; f = present(); assert(f.quad and not next(f.labels), 'loaded back from the file');
+me.zone, floor_now = 101, 1; f = present(); assert(f.quad and not f.labels['Rare 100% spawn\there'], 'loaded back from the file');
 click('Markers'); assert(not present().quad and not saved.show_markers); click('Markers');
 right_click(f.quad[1], f.quad[2] + 6); click('Delete marker'); present(3);
 assert(not present().quad and stored('markers', '101_1') == '', 'deleted');
@@ -600,8 +597,8 @@ click('Always turn it back on'); assert(saved.follow_on_open == true); events.co
 events.command({ command = '/cxi settings' });
 ui.win[3], ui.win[4] = 700, 400; saved.background_opacity, saved.map_opacity = 0.9, 0.5; present();
 saved.marker.shape, saved.marker.size, saved.marker.fill_color[1] = 'Arrow', 20, 0;
-click('Default##w'); present(); assert(saved.window.w == 500 and saved.window.h == 400 and ui.win[3] == 500);
-click('Default##h'); present(); assert(saved.window.h == 500 and ui.win[4] == 500 and saved.background_opacity == 0.9);
+click('Default##w'); present(); assert(saved.window.w == 700 and saved.window.h == 400 and ui.win[3] == 700);
+click('Default##h'); present(); assert(saved.window.h == 600 and ui.win[4] == 600 and saved.background_opacity == 0.9);
 click('Default##background'); assert(saved.background_opacity == 0.35 and saved.marker.size == 20);
 click('Default##marker'); f = present();
 assert(saved.marker.shape == 'Circle' and saved.marker.size == 4 and saved.marker.fill_color[1] == 1 and saved.map_opacity == 0.5);
@@ -612,7 +609,7 @@ events.command({ command = '/cxi settings' });
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);
 ui.close = true; present(); ui.close = false; assert(not present().drawn);
 local cmd = { command = '/cxi' }; events.command(cmd); assert(cmd.blocked and present().drawn);
-events.command({ command = '/CXI reset' }); present(); assert(saved.window.w == 500 and saved.window.x == 100 and saved.window ~= defaults.window);
+events.command({ command = '/CXI reset' }); present(); assert(saved.window.w == 700 and saved.window.h == 600 and saved.window.x == 100 and saved.window ~= defaults.window);
 cmd = { command = '/other' }; events.command(cmd); assert(not cmd.blocked);
 on_settings(saved); present();
 events.command({ command = '/cxi' }); events.command({ command = '/cxi settings' });
