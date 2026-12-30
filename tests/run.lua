@@ -217,7 +217,7 @@ local imgui = {
     GetWindowDrawList = function () return drawlist; end,
     TextWrapped = function (s) frame.text = s; end,
     Text = function (s) table.insert(frame.texts, s); end, Separator = function () end,
-    SliderFloat = function (label, v) item(label); if (ui.slide == label) then v[1] = 50; return true; end return false; end,
+    SliderFloat = function (label, v) item(label); frame.values[label] = v[1]; if (ui.disabled) then return false; end if (ui.slide == label) then v[1] = 50; return true; end return false; end,
     SliderInt = function (label, v) if (ui.slide == label) then v[1] = 640; return true; end return false; end,
     RadioButton = function (label, on)
         if (label:find('##map')) then item(label:sub(1, -6)); if (on) then frame.source = label:sub(1, -6); end end
@@ -231,6 +231,8 @@ local imgui = {
     InputText = function (label, buffer) if (ui.note) then buffer[1] = ui.note; end end,
     InputTextMultiline = function (label, buffer) frame.pad, frame.pad_id = buffer[1], label; if (ui.pad) then buffer[1] = ui.pad; end end,
     TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end item(s); end,
+    BeginDisabled = function (on) depth = depth + 1; frame.disabled, ui.disabled = on, on; end,
+    EndDisabled = function () depth = depth - 1; ui.disabled = false; end,
     AlignTextToFramePadding = function () end,
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
@@ -240,6 +242,7 @@ local imgui = {
         if (label == 'Follow me') then frame.follow, frame.follow_x = v[1], frame.at; end
         if (ui.click == label) then v[1] = not v[1]; return true; end return false; end,
     Button = function (label)
+        if (ui.disabled) then item(label); return false; end
         if (label == 'Settings') then frame.settings_x = frame.at; elseif (label == 'Notepad') then frame.notepad_x = frame.at; end
         item(label);
         return ui.click == label;
@@ -250,7 +253,7 @@ package.preload['imgui'] = function () return imgui; end
 
 local function present(seconds)
     clock = clock + (seconds or 1);
-    frame = { texts = {}, rows = {}, circles = {}, labels = {}, rects = {} };
+    frame = { texts = {}, rows = {}, circles = {}, labels = {}, rects = {}, values = {} };
     events.d3d_present();
     assert(depth == 0, 'unbalanced ImGui calls');
     return frame;
@@ -613,7 +616,11 @@ assert(bar.alpha == alpha(0.35) and back.alpha == alpha(0.35));
 events.command({ command = '/cxi settings' });
 ui.slide = 'Toolbar background opacity'; present(); ui.slide = nil; f = present();
 assert(saved.same_as_toolbar and f.rects[1].alpha == alpha(0.5) and f.rects[2].alpha == alpha(0.5), 'the map follows the toolbar by default');
+assert(f.disabled and f.values['Map background opacity'] == 50, 'the greyed slider shows the value in use');
+ui.slide = 'Map background opacity'; present(); ui.slide = nil; click('Default##background');
+assert(saved.background_opacity == 0.35 and saved.toolbar_opacity == 0.5, 'and cannot be changed');
 click('Same as toolbar'); f = present(); assert(not saved.same_as_toolbar and f.rects[2].alpha == alpha(0.35), 'its own value is kept');
+assert(not f.disabled and f.values['Map background opacity'] == 35);
 click('Same as toolbar'); assert(present().rects[2].alpha == alpha(0.5));
 click('Default##toolbar'); assert(saved.toolbar_opacity == 0.35);
 events.command({ command = '/cxi settings' }); ui.toolbar = nil;

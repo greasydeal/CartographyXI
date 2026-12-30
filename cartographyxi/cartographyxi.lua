@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.30';
+addon.version   = '0.31';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -647,13 +647,16 @@ local function draw_settings()
             end
         end
         background_setting('Toolbar background opacity', 'toolbar_opacity', 'toolbar');
+        -- While it follows the toolbar, the map's slider is greyed out and shows the value in use.
+        local follows = config.same_as_toolbar;
+        imgui.BeginDisabled(follows);
+        background_setting('Map background opacity', follows and 'toolbar_opacity' or 'background_opacity', 'background');
+        imgui.EndDisabled();
+        imgui.SameLine();
         local same = { config.same_as_toolbar };
         if (imgui.Checkbox('Same as toolbar', same)) then
             config.same_as_toolbar = same[1];
             queue_save();
-        end
-        if (not config.same_as_toolbar) then
-            background_setting('Map background opacity', 'background_opacity', 'background');
         end
 
         imgui.Separator();
