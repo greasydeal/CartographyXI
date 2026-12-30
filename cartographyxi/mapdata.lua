@@ -148,4 +148,20 @@ function mapdata.entry(zone, floor)
     return index[zone * 256 + floor];
 end
 
+---Returns every map the game has, ordered by zone and floor.
+function mapdata.list()
+    if (table_ptr == 0) then
+        return {};
+    end
+    if (index == nil) then
+        build_index();
+    end
+    local result = {};
+    for _, entry in pairs(index) do
+        table.insert(result, entry);
+    end
+    table.sort(result, function (a, b) return a.zone * 256 + a.floor < b.zone * 256 + b.floor; end);
+    return result;
+end
+
 return mapdata;

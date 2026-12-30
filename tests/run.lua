@@ -160,6 +160,7 @@ package.preload['settings'] = function () return {
 -- Fake ImGui --------------------------------------------------------------------------------------
 ImGuiCond_FirstUseEver, ImGuiMouseButton_Right, ImGuiInputTextFlags_AllowTabInput = 4, 1, 32;
 ImGuiCol_WindowBg, ImGuiCol_Button, ImGuiCol_ButtonHovered = 2, 21, 22;
+ImGuiCond_Appearing = 8;
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
@@ -171,9 +172,11 @@ local drawlist = {
     AddImage = function (_, id, a, b, _, _, col)
         for _, t in ipairs(fake_textures) do assert(t.addr ~= id or not t.freed, 'drew a freed texture'); end
         frame.image = { id = id, a = a, b = b, col = col };
+        table.insert(frame.images, frame.image);
     end,
     AddText = function (_, at, _, s) frame.labels[s] = at; end,
     AddRectFilled = function (_, a, b, col) table.insert(frame.rects, { a = a, b = b, alpha = bit.rshift(col, 24) }); end,
+    AddRect = function () end,
     AddTriangleFilled = function (_, a, b, c, col) frame.arrow, frame.fill = { a, b, c }, col; end,
     AddTriangle = function (_, _, _, _, col, width) frame.line, frame.width = col, width; end,
     AddCircleFilled = function (_, at, r, col) table.insert(frame.circles, { at = at, col = col }); frame.circle, frame.fill = r, col; end,
@@ -189,7 +192,7 @@ local function item(name)
     frame.same = false;
 end
 local imgui = {
-    SetNextWindowPos = function (p, _, pivot) if (pivot) then frame.editor_at = { p, pivot }; return; end ui.win[1], ui.win[2] = p[1], p[2]; end,
+    SetNextWindowPos = function (p, cond, pivot) if (cond == ImGuiCond_FirstUseEver) then return; end if (pivot) then frame.editor_at = { p, pivot }; return; end ui.win[1], ui.win[2] = p[1], p[2]; end,
     SetNextWindowSize = function (s, cond) if (cond == ImGuiCond_FirstUseEver) then return; end ui.win[3], ui.win[4] = s[1], s[2]; end,
     SetNextWindowSizeConstraints = function () end,
     SetNextWindowBgAlpha = function (a) frame.bg = a; end,
@@ -197,6 +200,10 @@ local imgui = {
     Begin = function (name, open)
         depth = depth + 1;
         if (name == 'CartographyXI') then frame.drawn = true; if (ui.close) then open[1] = false; end elseif (name == 'Map marker') then frame.editor = true;
+        elseif (name:find('###cartographyxi_menu')) then frame.menu = true;
+        elseif (name:find('###cartographyxi_map_')) then
+            local title, id = name:match('^(.-)###cartographyxi_map_(.+)$');
+            frame.extra[id] = title; if (ui.close_extra == id) then open[1] = false; end
         elseif (name:find('###cartographyxi_notepad')) then frame.notepad = name:match('^(.-)###');
         else frame.settings = true; end
         return true;
@@ -232,6 +239,9 @@ local imgui = {
     TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end item(s); end,
     BeginDisabled = function (on) depth = depth + 1; frame.disabled, ui.disabled = on, on; end,
     EndDisabled = function () depth = depth - 1; ui.disabled = false; end,
+    CollapsingHeader = function (name) table.insert(frame.headers, name); return true; end,
+    Selectable = function (label, on) frame.entries[label] = on; return ui.click == label; end,
+    SetNextItemOpen = function () end, SetNextWindowFocus = function () frame.focused = true; end,
     AlignTextToFramePadding = function () end,
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
@@ -252,7 +262,7 @@ package.preload['imgui'] = function () return imgui; end
 
 local function present(seconds)
     clock = clock + (seconds or 1);
-    frame = { texts = {}, rows = {}, circles = {}, labels = {}, rects = {}, values = {} };
+    frame = { texts = {}, rows = {}, circles = {}, labels = {}, rects = {}, values = {}, headers = {}, entries = {}, extra = {}, images = {} };
     events.d3d_present();
     assert(depth == 0, 'unbalanced ImGui calls');
     return frame;
@@ -515,7 +525,8 @@ f = hint('77', '');
 local at = f.labels['Press M to close'];
 near(at[1], ui.win[1] + 500 - 16 * 7 - 6); near(at[2], ui.win[2] + 4);
 local tip_at = f.labels['Right click to add or edit markers'];
-near(tip_at[1], ui.win[1] + 500 - 34 * 7 - 20); near(tip_at[2], ui.win[2] + ui.win[4] - 13 - 4);
+near(tip_at[1], ui.win[1] + 500 - 34 * 7 - 106, 'left of the Other maps button'); near(tip_at[2], ui.win[2] + ui.win[4] - 13 - 4);
+ui.win[3] = 300; f = present(); assert(f.labels['Right click to add or edit markers'][2] < f.labels['Other maps'][2] - 13, 'above it when narrow'); ui.win[3] = 500;
 assert(hint('17,77', '1005,1015').labels['Press Ctrl + M or Back + Y to close']);
 assert(hint('', '1005').labels['Press Back to close']);
 for label in pairs(hint('', '').labels) do assert(not label:find('to close'), 'nothing bound, nothing shown'); end
@@ -642,7 +653,7 @@ click('Always turn it back on'); assert(saved.follow_on_open == true); events.co
 local function alpha(v) return math.floor(v * 255 + 0.5); end
 ui.toolbar = 80; present(); f = present();
 local bar, back = f.rects[1], f.rects[2];
-assert(f.bg == 0 and #f.rects == 3 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
+assert(f.bg == 0 and #f.rects == 4 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
 assert(bar.alpha == alpha(0.35) and back.alpha == alpha(0.35));
 events.command({ command = '/cxi settings' });
 ui.slide = 'Toolbar background opacity'; present(); ui.slide = nil; f = present();
@@ -679,6 +690,32 @@ click('Hide toolbar'); f = present(); assert(#f.rows == 0 and f.labels['Show too
 events.command({ command = '/cxi settings' }); click('Top'); events.command({ command = '/cxi settings' }); assert(not saved.toolbar_bottom);
 ui.toolbar = nil; present();
 
+-- Other maps are listed by region, and can be viewed in place of the player's or in a window of their own.
+me.zone, floor_now = 101, 1; ui.win = { 0, 0, 500, 500 }; saved.zoom_mode = 'same'; present(); f = present();
+local home_zoom, home_saved = (f.image.b[1] - f.image.a[1]) / 512, saved.zoom;
+assert(f.labels['Other maps'] and not f.labels['My map'] and not f.menu);
+click('Other maps'); f = present(); assert(f.menu and #f.headers == 1 and f.headers[1] == 'Ronfaure');
+assert(f.entries['Zone 101 (map 1)##101_1'] == true and f.entries['Zone 100##100_0'] == false and f.entries['Zone 101 (map 2)##101_2'] == false);
+click('Zone 100##100_0'); present(); f = present();
+assert(not f.menu and f.labels['My map'] and f.labels['Zone 100'] and not f.follow, 'browsing another map');
+near(f.image.b[1] - f.image.a[1], math.min(ui.win[3], ui.win[4]), 'shown whole');
+assert(not f.arrow and #f.circles == 0, 'the player is not on it');
+click('1x'); assert(saved.zoom == home_saved and saved.zooms['100_0'] ~= 1, 'zooming it is not remembered');
+click('My map'); present(); f = present();
+assert(not f.labels['My map'] and f.follow and f.arrow); near((f.image.b[1] - f.image.a[1]) / 512, home_zoom, 'back as it was');
+click('Other maps'); click('Zone 100##100_0'); click('Other maps'); present(); click('Follow me'); present(); f = present();
+assert(not f.labels['My map'] and f.follow, 'Follow me goes back too');
+click('Other maps'); click('Zone 100##100_0'); events.command({ command = '/cxi' }); events.command({ command = '/cxi' }); present();
+assert(not present().labels['My map'], 'reopening the map shows your own');
+
+local textures = alive;
+click('Other maps'); click('##window_100_0'); present(); f = present();
+assert(f.menu and f.extra['100_0'] == 'Zone 100' and #f.images == 2 and alive == textures + 1, 'its own window and image');
+ui.click = '##window_100_0'; f = present(); ui.click = nil; assert(f.focused); present(); assert(#present().images == 2, 'not opened twice');
+click('Other maps'); assert(not present().menu);
+events.command({ command = '/cxi' }); f = present(); assert(not f.drawn and f.extra['100_0'], 'stays while the main map is hidden'); events.command({ command = '/cxi' });
+ui.close_extra = '100_0'; present(); ui.close_extra = nil; f = present(); assert(not f.extra['100_0'] and #f.images == 1 and alive == textures, 'closing frees the image');
+
 -- Default buttons put back one thing at a time.
 events.command({ command = '/cxi settings' });
 ui.win[3], ui.win[4] = 700, 400; saved.background_opacity, saved.map_opacity = 0.9, 0.5; present();
@@ -690,6 +727,13 @@ click('Default##marker'); f = present();
 assert(saved.marker.shape == 'Circle' and saved.marker.size == 4 and saved.marker.fill_color[1] == 1 and saved.map_opacity == 0.5);
 assert(saved.marker ~= defaults.marker and saved.marker.fill_color ~= defaults.marker.fill_color, 'its own copy');
 events.command({ command = '/cxi settings' });
+
+-- A window of another map has its own markers.
+click('Other maps'); click('##window_100_0'); click('Other maps'); present();
+events.command({ command = '/cxi' }); present();
+ui.mouse, ui.right = { 250, 250 }, true; present(); ui.right = false; ui.note = 'Far away'; present(); ui.note = nil; click('Add marker'); present(3);
+assert(stored('markers', '100_0'):find('Far away'), 'saved for that map'); assert(not stored('markers', '101_1'):find('Far away'));
+ui.close_extra = '100_0'; present(); ui.close_extra = nil; events.command({ command = '/cxi' }); ui.mouse = { -100, -100 };
 
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);

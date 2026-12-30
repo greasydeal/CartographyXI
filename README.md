@@ -9,6 +9,7 @@
 - **Never lose your place.** You are on the map at all times, and it follows you as you move, zone and change floors. Pick the arrow marker to see which way you face.
 - **Fits your screen.** Resize it, zoom it, make it see-through, or hide the toolbar for a clean map.
 - **Make it your own.** Drop markers on that rare spawn or hard-to-find door, and keep a notepad for every map and floor.
+- **Look ahead.** Browse any other map by region, or pin one open in its own window while you travel.
 - **Find your friends.** See nearby party and alliance members, and hover to see who's who.
 - **Keyboard or controller.** Open the map with one press, using whatever keys or buttons suit you.
 - **Your maps, your style.** Uses the game's own maps, or your XIPivot map pack. Switch with a click.
@@ -47,6 +48,8 @@ It is made for Ashita 4.30.
 | **Show whole map** | Fit the full map in the window |
 | Left-drag the map | Look around (stops following you) |
 | Right-click the map | Add a marker with a note there, or change the marker under the mouse |
+| **Other maps**, bottom right of the map | Look at any map, listed by region. The small window icon beside a map opens it in its own window |
+| **My map**, beside it | Go back to the map you are on |
 | **Notepad** button, or `/cxi notepad` | Open a notepad for the current map |
 | **Party**, **Alliance**, **Markers** | Show or hide party members, alliance members and your own markers |
 | **Hide toolbar** / **Show toolbar**, top left of the map | Hide or bring back the controls. While they are hidden and the map isn't following you, a **Follow me** button appears underneath |
