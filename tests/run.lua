@@ -514,6 +514,8 @@ end
 f = hint('77', '');
 local at = f.labels['Press M to close'];
 near(at[1], ui.win[1] + 500 - 16 * 7 - 6); near(at[2], ui.win[2] + 4);
+local tip_at = f.labels['Right click to add or edit markers'];
+near(tip_at[1], ui.win[1] + 500 - 34 * 7 - 20); near(tip_at[2], ui.win[2] + ui.win[4] - 13 - 4);
 assert(hint('17,77', '1005,1015').labels['Press Ctrl + M or Back + Y to close']);
 assert(hint('', '1005').labels['Press Back to close']);
 for label in pairs(hint('', '').labels) do assert(not label:find('to close'), 'nothing bound, nothing shown'); end

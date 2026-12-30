@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.34';
+addon.version   = '0.35';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -1035,19 +1035,27 @@ local function remember_window()
     end
 end
 
----Writes the reminder of how to close the map over its top right corner.
-local function draw_close_hint(area)
-    local hint = close_hint();
-    if (hint == nil) then
-        return;
-    end
-    local x = math.max(area.x, area.x + area.w - (imgui.CalcTextSize(hint)) - 6);
-    local y = area.y + 4;
+---Writes a line over the map, `right` pixels in from its right edge.
+local function draw_over_map(area, text, right, y)
+    local x = math.max(area.x, area.x + area.w - (imgui.CalcTextSize(text)) - right);
     local draw = imgui.GetWindowDrawList();
     draw:PushClipRect({ area.x, area.y }, { area.x + area.w, area.y + area.h }, true);
-    draw:AddText({ x + 1, y + 1 }, to_color(BLACK), hint);
-    draw:AddText({ x, y }, to_color(WHITE), hint);
+    draw:AddText({ x + 1, y + 1 }, to_color(BLACK), text);
+    draw:AddText({ x, y }, to_color(WHITE), text);
     draw:PopClipRect();
+end
+
+---The reminders over the map: how to close it in the top right corner, and how to add markers in the bottom right.
+local function draw_map_hints(area)
+    local hint = close_hint();
+    if (hint ~= nil) then
+        draw_over_map(area, hint, 6, area.y + 4);
+    end
+    if (state.image ~= nil) then
+        -- Kept clear of the window's resize grip, which shares this corner.
+        local text = 'Right click to add or edit markers';
+        draw_over_map(area, text, 20, area.y + area.h - select(2, imgui.CalcTextSize(text)) - 4);
+    end
 end
 
 ---Fills part of the map window with the theme's window color, as see-through as asked.
@@ -1153,7 +1161,7 @@ local function draw_window(player)
                 imgui.SetCursorScreenPos({ x + 10, y + h / 2 });
                 imgui.TextWrapped(state.error or state.message or 'Waiting for the map...');
             end
-            draw_close_hint(area);
+            draw_map_hints(area);
             paint_buttons();
         end
         if (bottom) then
