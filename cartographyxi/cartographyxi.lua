@@ -1,0 +1,1340 @@
+addon.name      = 'cartographyxi';
+addon.author    = 'greasydeal';
+addon.version   = '0.32';
+addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
+addon.link      = 'https://github.com/greasydeal/CartographyXI';
+
+require 'common';
+
+local bit = require 'bit';
+local ffi = require 'ffi';
+local chat = require 'chat';
+local controller = require 'controller';
+local imgui = require 'imgui';
+local settings = require 'settings';
+local keybinds = require 'keybinds';
+local mapdata = require 'mapdata';
+local mapimage = require 'mapimage';
+local notes = require 'notes';
+local view = require 'view';
+
+ffi.cdef[[ short __stdcall GetKeyState(int key); ]];
+
+local FLOOR_CHECK_SECONDS = 0.5;
+local SAVE_DELAY_SECONDS = 2;
+local SHAPES = { 'Arrow', 'Circle', 'Square', 'Diamond' };
+local ZOOM_MODES = {
+    { key = 'saved', label = 'Use the zoom saved for that map' },
+    { key = 'same', label = 'Keep the same zoom number' },
+    { key = 'scale', label = 'Match real distances (the zoom number changes)' },
+};
+local MAP_SOURCES = {
+    { key = 'pivot', label = 'XIPivot' },
+    { key = 'game', label = 'Original' },
+};
+local MARKER_SIZE = 6;
+local MARKER_COLOR = { 1.0, 0.3, 0.25, 1.0 };
+local MARKER_SHAPES = { 'Circle', 'Square', 'Diamond' };
+local NOTE_LENGTH = 200;
+local NOTEPAD_LENGTH = 16384;
+local ZOOM_PRESETS = { 1, 3, 5 };
+local SLIDER_MIN, SLIDER_MAX = 95, 160;
+local MIN_WINDOW = 150;
+local HOLD_DELAY_SECONDS = 0.4;
+local HOLD_ZOOM_PER_SECOND = 8;
+local ACTIONS = {
+    { key = 'toggle', label = 'Show or hide' },
+    { key = 'zoom_in', label = 'Zoom in' },
+    { key = 'zoom_out', label = 'Zoom out' },
+};
+
+local defaults = T{
+    visible = true,
+    map_opacity = 0.8,
+    show_toolbar = true,
+    toolbar_bottom = false, -- Put the toolbar under the map instead of over it.
+    toolbar_opacity = 0.35, -- Background behind the controls above the map.
+    background_opacity = 0.35, -- Background behind the map.
+    same_as_toolbar = true, -- Use the toolbar's background opacity behind the map too.
+    zoom = 1.5, -- The zoom of the last map shown.
+    zooms = T{ }, -- Zoom of each map, by zone and floor.
+    zoom_mode = 'same', -- How a new map gets its zoom. See ZOOM_MODES.
+    map_source = 'pivot', -- Where map images come from. See MAP_SOURCES.
+    map_sources = T{ }, -- Maps with a choice of their own, by zone and floor.
+    pixels_per_yalm = 0, -- The size to match. 0 until a map has been shown.
+    follow_on_open = true, -- Turn Follow me back on each time the map is opened.
+    show_party = true,
+    show_alliance = true,
+    show_markers = true,
+    party_color = T{ 0.3, 0.75, 1.0, 1.0 },
+    alliance_color = T{ 0.4, 0.95, 0.45, 1.0 },
+    window = T{ x = 100, y = 100, w = 700, h = 600 },
+    marker = T{
+        shape = 'Circle',
+        size = 4,
+        fill = true,
+        fill_color = T{ 1.0, 0.85, 0.1, 1.0 },
+        outline = true,
+        outline_color = T{ 0.0, 0.0, 0.0, 1.0 },
+        outline_width = 2,
+    },
+    keys = T{ toggle = '77', zoom_in = '', zoom_out = '' }, -- Virtual key codes. 77 is M.
+    buttons = T{ toggle = '', zoom_in = '', zoom_out = '' }, -- Controller button codes.
+};
+
+local function copy(value)
+    if (type(value) ~= 'table') then
+        return value;
+    end
+    local result = T{ };
+    for k, v in pairs(value) do
+        result[k] = copy(v);
+    end
+    return result;
+end
+
+---Gives settings their own nested tables. Settings files from older versions borrow the missing ones from
+---the defaults, so changing a setting would change its default too.
+local function own(s)
+    for k, v in pairs(s) do
+        s[k] = copy(v);
+    end
+
+    -- Version 0.14 had only two zoom modes.
+    if (s.match_zoom ~= nil) then
+        s.zoom_mode = s.match_zoom and 'scale' or 'saved';
+        s.match_zoom = nil;
+    end
+
+    -- Version 0.5 saved binds as lists, with none set by default. Keep the ones the player set.
+    if (s.binds ~= nil) then
+        for name, keys in pairs(s.binds) do
+            if (#keys > 0) then
+                s.keys[name] = keybinds.to_text(keys);
+            end
+        end
+        if (#s.binds.toggle == 0 and (s.keys.zoom_in == s.keys.toggle or s.keys.zoom_out == s.keys.toggle)) then
+            s.keys.toggle = '';
+        end
+        s.binds = nil;
+
+        -- The default marker changed at the same time. Update it only if the player had left it alone.
+        if (s.marker.shape == 'Arrow' and s.marker.size == 9) then
+            s.marker.shape, s.marker.size = defaults.marker.shape, defaults.marker.size;
+        end
+    end
+    return s;
+end
+
+local config = own(settings.load(defaults));
+
+local state = {
+    ready = false,
+    error = nil,
+    entry = nil,
+    image = nil,
+    message = nil,
+    map_key = nil,
+    next_check = 0,
+    save_at = nil,
+    place_window = true,
+    find_player = true,
+    mouse = nil,
+    area = nil,
+    settings_open = { false },
+    notepad_open = { false },
+    notes = nil, -- What is written on the map being shown: { id, text, markers, unsaved_text, unsaved_markers }.
+    notes_save_at = nil,
+    editor = nil, -- While a marker is being added or edited: { marker, is_new, note, place }.
+    hover = nil, -- Where the mouse is over the map: { x, y }.
+    toolbar_height = 0, -- How tall the controls above the map were last drawn.
+    announced = false, -- Whether the chat line saying how to open the map has been printed.
+    recording = nil, -- While a bind is being set: { kind, action, keys }.
+    held_zoom = nil, -- While a controller zoom bind is held: { action, last, starts }.
+    view = view.new(config.zoom),
+};
+
+local function map_id(entry)
+    return ('%d_%d'):format(entry.zone, entry.floor);
+end
+
+---Stores how large a yalm is on screen, for matching the zoom of the next map.
+local function remember_scale()
+    if (state.entry ~= nil) then
+        config.pixels_per_yalm = state.view.zoom * view.units_per_yalm(state.entry);
+    end
+end
+
+---Picks the zoom for the map being shown, in the way the player chose.
+local function restore_zoom()
+    local entry = state.entry;
+    if (entry ~= nil and config.zoom_mode == 'scale' and config.pixels_per_yalm > 0) then
+        -- The stored size stays as it is, so a map that hits a zoom limit does not affect the ones after it.
+        view.set_zoom(state.view, config.pixels_per_yalm / view.units_per_yalm(entry));
+    else
+        local saved = entry ~= nil and config.zoom_mode == 'saved' and config.zooms[map_id(entry)];
+        view.set_zoom(state.view, saved or config.zoom);
+        remember_scale();
+    end
+    config.zoom = state.view.zoom;
+end
+
+local function say(text)
+    print(chat.header(addon.name):append(chat.message(text)));
+end
+
+---Reads the saved binds of one kind: 'keys' for the keyboard or 'buttons' for a controller.
+local function load_binds(kind)
+    local result = {};
+    for _, action in ipairs(ACTIONS) do
+        result[action.key] = keybinds.from_text(config[kind][action.key]);
+    end
+    return result;
+end
+
+local binds = { keys = load_binds('keys'), buttons = load_binds('buttons') };
+
+local function queue_save()
+    state.save_at = os.clock() + SAVE_DELAY_SECONDS;
+end
+
+---Saves the current zoom for the map being shown.
+local function remember_zoom()
+    config.zoom = state.view.zoom;
+    if (state.entry ~= nil) then
+        config.zooms[map_id(state.entry)] = state.view.zoom;
+    end
+    remember_scale();
+    queue_save();
+end
+
+local function set_zoom(zoom)
+    view.set_zoom(state.view, zoom);
+    remember_zoom();
+end
+
+local function toggle_map()
+    config.visible = not config.visible;
+    if (config.visible and config.follow_on_open) then
+        state.view.follow = true;
+    end
+    queue_save();
+end
+
+local function save_notes()
+    local n = state.notes;
+    state.notes_save_at = nil;
+    if (n == nil) then
+        return;
+    end
+    local function save(flag, func, value)
+        if (n[flag]) then
+            local ok, err = func(n.id, value);
+            n[flag] = false;
+            if (not ok) then
+                say(err);
+            end
+        end
+    end
+    save('unsaved_text', notes.save_text, n.text);
+    save('unsaved_markers', notes.save_markers, n.markers);
+end
+
+---`flag` says what changed: 'unsaved_text' or 'unsaved_markers'.
+local function queue_notes(flag)
+    state.notes[flag] = true;
+    state.notes_save_at = os.clock() + SAVE_DELAY_SECONDS;
+end
+
+---Swaps to the notes of another map.
+local function load_notes(entry)
+    save_notes();
+    state.editor = nil;
+    if (entry == nil) then
+        state.notes = nil;
+        return;
+    end
+    local id = map_id(entry);
+    state.notes = { id = id, text = notes.load_text(id), markers = notes.load_markers(id) };
+end
+
+local function toggle_notepad()
+    state.notepad_open[1] = not state.notepad_open[1];
+    -- The file may have been edited outside the game.
+    if (state.notepad_open[1] and state.notes ~= nil and not state.notes.unsaved_text) then
+        state.notes.text = notes.load_text(state.notes.id);
+    end
+end
+
+---Swaps to another map. Must run before the window is drawn: a texture already queued for drawing can't be freed.
+local function set_map(entry, image, message)
+    mapimage.release(state.image);
+    local same_map = entry ~= nil and entry == state.entry;
+    state.entry, state.image, state.message = entry, image, message;
+    if (not same_map) then
+        state.find_player = true;
+        restore_zoom();
+        load_notes(entry);
+    end
+end
+
+---Loads the image of the current map again on the next frame, without moving the view.
+local function reload_image()
+    state.map_key = nil;
+    state.next_check = 0;
+end
+
+---Loads the right map when the zone or floor changes.
+local function update_map(player)
+    local now = os.clock();
+    if (now < state.next_check) then
+        return;
+    end
+    state.next_check = now + FLOOR_CHECK_SECONDS;
+
+    local floor = mapdata.floor(player);
+    if (floor == nil) then
+        return;
+    end
+
+    local key = player.zone * 65536 + floor;
+    if (key == state.map_key) then
+        return;
+    end
+    state.map_key = key;
+
+    local entry = mapdata.entry(player.zone, floor);
+    if (entry == nil) then
+        set_map(nil, nil, ('The game has no map for this area. (zone %d, floor %d)'):format(player.zone, floor));
+        return;
+    end
+
+    local source = config.map_sources[map_id(entry)] or config.map_source;
+    local image, err = mapimage.load(entry.dat, source == 'pivot');
+    set_map(entry, image, err);
+end
+
+local function opacity_slider(label, key, format)
+    local value = { config[key] * 100 };
+    if (imgui.SliderFloat(label, value, 0, 100, format)) then
+        config[key] = math.max(0, math.min(1, value[1] / 100));
+        queue_save();
+    end
+end
+
+---A button that puts one setting back to its default. Returns true when pressed.
+local function default_button(id)
+    imgui.SameLine();
+    return imgui.Button('Default##' .. id);
+end
+
+local function size_slider(label, key)
+    local value = { config.window[key] };
+    if (imgui.SliderInt(label, value, MIN_WINDOW, 2000)) then
+        config.window[key] = math.max(MIN_WINDOW, value[1]);
+        state.place_window = true;
+        queue_save();
+    end
+    if (default_button(key)) then
+        config.window[key] = defaults.window[key];
+        state.place_window = true;
+        queue_save();
+    end
+end
+
+---A checkbox with a color swatch beside it. Clicking the swatch opens a color picker.
+local function color_setting(label, key)
+    local marker = config.marker;
+    local on = { marker[key] };
+    if (imgui.Checkbox(label, on)) then
+        marker[key] = on[1];
+        queue_save();
+    end
+    imgui.SameLine();
+    if (imgui.ColorEdit4(label .. ' color', marker[key .. '_color'], ImGuiColorEditFlags_NoInputs)) then
+        queue_save();
+    end
+end
+
+local function marker_slider(label, key, low, high)
+    local value = { config.marker[key] };
+    if (imgui.SliderInt(label, value, low, high)) then
+        config.marker[key] = math.max(low, math.min(high, value[1]));
+        queue_save();
+    end
+end
+
+local function draw_marker_settings()
+    imgui.Text('Player marker');
+    for i, shape in ipairs(SHAPES) do
+        if (i > 1) then
+            imgui.SameLine();
+        end
+        if (imgui.RadioButton(shape, config.marker.shape == shape)) then
+            config.marker.shape = shape;
+            queue_save();
+        end
+    end
+    marker_slider('Marker size', 'size', 3, 40);
+    color_setting('Fill', 'fill');
+    color_setting('Outline', 'outline');
+    marker_slider('Outline width', 'outline_width', 1, 10);
+    if (imgui.Button('Default##marker')) then
+        config.marker = copy(defaults.marker);
+        queue_save();
+    end
+end
+
+local function draw_party_settings()
+    imgui.Text('Party and alliance markers');
+    for i, group in ipairs({ { 'Party color', 'party_color' }, { 'Alliance color', 'alliance_color' } }) do
+        if (i > 1) then
+            imgui.SameLine();
+        end
+        if (imgui.ColorEdit4(group[1], config[group[2]], ImGuiColorEditFlags_NoInputs)) then
+            queue_save();
+        end
+    end
+end
+
+local function set_bind(kind, action, keys)
+    binds[kind][action] = keys;
+    config[kind][action] = keybinds.to_text(keys);
+    queue_save();
+end
+
+local function draw_binds(kind, title, prompt)
+    imgui.Text(title);
+    for _, action in ipairs(ACTIONS) do
+        local id = '##' .. kind .. '_' .. action.key;
+        local r = state.recording;
+        local recording = r ~= nil and r.kind == kind and r.action == action.key;
+        if (imgui.Button((recording and 'Cancel' or 'Set') .. id)) then
+            state.recording = not recording and { kind = kind, action = action.key, keys = {} } or nil;
+        end
+        imgui.SameLine();
+        if (imgui.Button('Clear' .. id)) then
+            set_bind(kind, action.key, {});
+            state.recording = nil;
+        end
+        imgui.SameLine();
+        local text = keybinds.describe(binds[kind][action.key]);
+        if (recording) then
+            text = #r.keys > 0 and keybinds.describe(r.keys) or prompt;
+        end
+        imgui.Text(action.label .. ': ' .. text);
+    end
+end
+
+local function draw_zoom_slider()
+    local zoom = { state.view.zoom };
+    if (imgui.SliderFloat('##zoom', zoom, view.MIN_ZOOM, view.MAX_ZOOM, 'Zoom %.2fx')) then
+        set_zoom(zoom[1]);
+    end
+end
+
+local function draw_follow()
+    local follow = { state.view.follow };
+    if (imgui.Checkbox('Follow me', follow)) then
+        state.view.follow = follow[1];
+    end
+end
+
+local function draw_whole_map()
+    if (imgui.Button('Show whole map') and state.area ~= nil) then
+        view.fit(state.view, state.area);
+        remember_zoom();
+    end
+end
+
+local function tooltip(text)
+    imgui.BeginTooltip();
+    imgui.TextUnformatted(text);
+    imgui.EndTooltip();
+end
+
+local function show_checkbox(label, key)
+    local show = { config[key] };
+    if (imgui.Checkbox(label, show)) then
+        config[key] = show[1];
+        queue_save();
+    end
+end
+
+---Lets the player pick the image for just the map being shown. Default follows the settings window.
+---`place` makes room for each button, given its label.
+local function draw_map_source(place)
+    local id = map_id(state.entry);
+    local function option(label, choice)
+        place(label);
+        if (imgui.RadioButton(label .. '##map', config.map_sources[id] == choice) and config.map_sources[id] ~= choice) then
+            config.map_sources[id] = choice;
+            queue_save();
+            reload_image();
+        end
+    end
+    option('Default', nil);
+    for _, source in ipairs(MAP_SOURCES) do
+        option(source.label, source.key);
+    end
+end
+
+---Returns what is bound to showing or hiding the map, such as 'M or Back', or nil when nothing is.
+local function toggle_binds()
+    local names = {};
+    for _, kind in ipairs({ 'keys', 'buttons' }) do
+        if (#binds[kind].toggle > 0) then
+            table.insert(names, keybinds.describe(binds[kind].toggle));
+        end
+    end
+    return #names > 0 and table.concat(names, ' or ') or nil;
+end
+
+---Returns the reminder of how to close the map, or nil when nothing is bound to it.
+local function close_hint()
+    local names = toggle_binds();
+    return names ~= nil and ('Press %s to close'):format(names) or nil;
+end
+
+---Draws the controls above the map: Settings on the right, everything else on the left.
+---Controls that don't fit beside each other in a narrow window continue on the next row.
+local function draw_toolbar(width)
+    local style = imgui.GetStyle();
+    local gap = style.ItemSpacing.x;
+    local function text_width(text)
+        return (imgui.CalcTextSize(text));
+    end
+    local function button_width(text)
+        return text_width(text) + style.FramePadding.x * 2;
+    end
+    ---The width of a checkbox or radio button.
+    local function check_width(text)
+        return imgui.GetFrameHeight() + style.ItemInnerSpacing.x + text_width(text);
+    end
+
+    local settings_width = button_width('Settings');
+    local right, used = width, 0; -- Where the current row has to end, and how much of it is taken.
+    local right_item = nil;
+
+    ---Keeps the right end of the current row for one item, which is drawn once the row is full.
+    local function reserve_right(item_width, draw)
+        right = width - item_width - gap;
+        right_item = function ()
+            imgui.SameLine(width - item_width);
+            draw();
+        end
+    end
+
+    local function end_row()
+        if (right_item ~= nil) then
+            right_item();
+        end
+        right_item, right, used = nil, width, 0;
+    end
+
+    ---Makes room for the next control, on this row if it fits.
+    local function place(item_width)
+        if (used > 0 and used + gap + item_width <= right) then
+            imgui.SameLine();
+            used = used + gap + item_width;
+            return;
+        elseif (used > 0) then
+            end_row();
+        end
+        used = item_width;
+    end
+
+    ---The width of checkboxes or radio buttons side by side.
+    local function group_width(labels)
+        local group = 0;
+        for i, label in ipairs(labels) do
+            group = group + check_width(label) + (i > 1 and gap or 0);
+        end
+        return group;
+    end
+
+    ---Starts a new row if a group of this width would be split, unless one row can't hold it at all.
+    local function keep_together(group)
+        if (used > 0 and used + gap + group > right) then
+            end_row();
+        end
+    end
+
+    -- Down the right side: Settings, Notepad and Follow me, with the ends swapped when the toolbar is at the bottom.
+    local follow_width = check_width('Follow me');
+    local first = { width = settings_width, draw = function ()
+        if (imgui.Button('Settings', { settings_width, 0 })) then
+            state.settings_open[1] = not state.settings_open[1];
+        end
+    end };
+    local last = { width = follow_width, draw = draw_follow };
+    if (config.toolbar_bottom and SLIDER_MIN + gap + follow_width <= width) then
+        first, last = last, first;
+    end
+    reserve_right(first.width, first.draw);
+
+    -- The two sliders share the space that the buttons leave.
+    local buttons_width = gap + button_width('Show whole map');
+    for _, preset in ipairs(ZOOM_PRESETS) do
+        buttons_width = buttons_width + gap + button_width(preset .. 'x');
+    end
+    local slider = math.max(SLIDER_MIN, math.min(SLIDER_MAX, (right - buttons_width - gap) / 2));
+    slider = math.min(slider, right);
+
+    place(slider);
+    imgui.SetNextItemWidth(slider);
+    draw_zoom_slider();
+    for _, preset in ipairs(ZOOM_PRESETS) do
+        place(button_width(preset .. 'x'));
+        if (imgui.Button(preset .. 'x')) then
+            set_zoom(preset);
+        end
+    end
+    place(button_width('Show whole map'));
+    draw_whole_map();
+
+    end_row();
+
+    -- Opacity and the choice of map images have a row of their own, with Notepad under Settings.
+    reserve_right(settings_width, function ()
+        if (imgui.Button('Notepad', { settings_width, 0 })) then
+            toggle_notepad();
+        end
+    end);
+    place(slider);
+    imgui.SetNextItemWidth(slider);
+    opacity_slider('##opacity', 'map_opacity', 'Opacity %.0f%%');
+    if (state.entry ~= nil) then
+        local labels = { 'Default' };
+        for _, source in ipairs(MAP_SOURCES) do
+            table.insert(labels, source.label);
+        end
+        keep_together(group_width(labels));
+        draw_map_source(function (label) place(check_width(label)); end);
+    end
+    end_row();
+
+    -- The last one goes under Notepad, unless the window is too narrow to share that row.
+    if (text_width('Indicators:') + gap + last.width <= width) then
+        reserve_right(last.width, last.draw);
+    else
+        place(last.width);
+        last.draw();
+    end
+
+    local indicators = 'Indicators:';
+    keep_together(text_width(indicators) + gap + group_width({ 'Party', 'Alliance', 'Markers' }));
+    place(text_width(indicators));
+    imgui.AlignTextToFramePadding();
+    imgui.TextUnformatted(indicators);
+    place(check_width('Party'));
+    show_checkbox('Party', 'show_party');
+    place(check_width('Alliance'));
+    show_checkbox('Alliance', 'show_alliance');
+    place(check_width('Markers'));
+    show_checkbox('Markers', 'show_markers');
+    if (imgui.IsItemHovered()) then
+        tooltip('Your own markers. Right-click the map to add one, or right-click a marker to change it.');
+    end
+
+    end_row();
+end
+
+---Draws the separate settings window.
+local function draw_settings()
+    if (not state.settings_open[1]) then
+        state.recording = nil;
+        return;
+    end
+    if (imgui.Begin('CartographyXI Settings', state.settings_open, ImGuiWindowFlags_AlwaysAutoResize)) then
+        local function background_setting(label, key, id)
+            opacity_slider(label, key, '%.0f%%');
+            if (default_button(id)) then
+                config[key] = defaults[key];
+                queue_save();
+            end
+        end
+        background_setting('Toolbar background opacity', 'toolbar_opacity', 'toolbar');
+        -- While it follows the toolbar, the map's slider is greyed out and shows the value in use.
+        local follows = config.same_as_toolbar;
+        imgui.BeginDisabled(follows);
+        background_setting('Map background opacity', follows and 'toolbar_opacity' or 'background_opacity', 'background');
+        imgui.EndDisabled();
+        imgui.SameLine();
+        local same = { config.same_as_toolbar };
+        if (imgui.Checkbox('Same as toolbar', same)) then
+            config.same_as_toolbar = same[1];
+            queue_save();
+        end
+
+        imgui.Separator();
+        imgui.Text('Toolbar position');
+        for i, choice in ipairs({ { 'Top', false }, { 'Bottom', true } }) do
+            if (i > 1) then
+                imgui.SameLine();
+            end
+            if (imgui.RadioButton(choice[1], config.toolbar_bottom == choice[2])) then
+                config.toolbar_bottom = choice[2];
+                queue_save();
+            end
+        end
+
+        imgui.Separator();
+        imgui.Text('Window size');
+        size_slider('Width', 'w');
+        size_slider('Height', 'h');
+
+        imgui.Separator();
+        imgui.Text('Map images');
+        for i, source in ipairs(MAP_SOURCES) do
+            if (i > 1) then
+                imgui.SameLine();
+            end
+            if (imgui.RadioButton(source.label, config.map_source == source.key)) then
+                config.map_source = source.key;
+                queue_save();
+                reload_image();
+            end
+        end
+
+        imgui.Separator();
+        imgui.Text('Follow me when the map is opened');
+        for _, choice in ipairs({ { 'Always turn it back on', true }, { 'Leave it as I left it', false } }) do
+            if (imgui.RadioButton(choice[1], config.follow_on_open == choice[2])) then
+                config.follow_on_open = choice[2];
+                queue_save();
+            end
+        end
+
+        imgui.Separator();
+        imgui.Text('Zoom when the map changes');
+        for _, mode in ipairs(ZOOM_MODES) do
+            if (imgui.RadioButton(mode.label, config.zoom_mode == mode.key)) then
+                config.zoom_mode = mode.key;
+                queue_save();
+            end
+        end
+
+        imgui.Separator();
+        draw_marker_settings();
+
+        imgui.Separator();
+        draw_party_settings();
+
+        imgui.Separator();
+        draw_binds('keys', 'Key binds', 'Hold your keys, then let go...');
+
+        imgui.Separator();
+        draw_binds('buttons', 'Controller binds', 'Hold your buttons, then let go...');
+
+        imgui.Separator();
+        if (imgui.Button('Reset to defaults')) then
+            -- Raises the settings event below, which swaps in the new settings.
+            settings.reset();
+            state.view.follow = true;
+        end
+    end
+    imgui.End();
+end
+
+---Draws the notepad: free text for the map being shown.
+local function draw_notepad()
+    if (not state.notepad_open[1]) then
+        return;
+    end
+    local title = 'Notepad';
+    if (state.entry ~= nil) then
+        local zone = AshitaCore:GetResourceManager():GetString('zones.names', state.entry.zone);
+        title = ('Notepad - %s'):format(zone or ('zone %d'):format(state.entry.zone));
+        if (state.entry.floor > 0) then
+            title = ('%s (map %d)'):format(title, state.entry.floor);
+        end
+    end
+    imgui.SetNextWindowSize({ 380, 320 }, ImGuiCond_FirstUseEver);
+    if (imgui.Begin(title .. '###cartographyxi_notepad', state.notepad_open)) then
+        local n = state.notes;
+        if (n == nil) then
+            imgui.TextWrapped('There is no map here to write notes for.');
+        else
+            -- Each map needs its own box: one still being typed in when the map changes would keep the old text.
+            local buffer = { n.text };
+            local size = math.max(NOTEPAD_LENGTH, #n.text + 4096);
+            imgui.InputTextMultiline('##notepad_' .. n.id, buffer, size, { -1, -1 }, ImGuiInputTextFlags_AllowTabInput);
+            if (buffer[1] ~= n.text) then
+                n.text = buffer[1];
+                queue_notes('unsaved_text');
+            end
+        end
+    end
+    imgui.End();
+end
+
+---Returns the player's marker under a screen position, if any. The last one drawn is on top.
+local function marker_at(area, x, y)
+    if (state.notes == nil or not config.show_markers) then
+        return nil;
+    end
+    for i = #state.notes.markers, 1, -1 do
+        local m = state.notes.markers[i];
+        local sx, sy = view.map_to_screen(state.view, area, m.x, m.y);
+        if (math.abs(x - sx) <= MARKER_SIZE + 2 and math.abs(y - sy) <= MARKER_SIZE + 2) then
+            return m;
+        end
+    end
+end
+
+---Opens the marker editor for the marker under the mouse, or for a new one there.
+local function edit_marker(area, x, y)
+    local marker = marker_at(area, x, y);
+    local is_new = marker == nil;
+    if (is_new) then
+        local mx, my = view.screen_to_map(state.view, area, x, y);
+        if (mx < 0 or my < 0 or mx > view.MAP_SIZE or my > view.MAP_SIZE) then
+            return;
+        end
+        marker = { x = mx, y = my, shape = 'Diamond', color = { unpack(MARKER_COLOR) }, show = true, note = '' };
+        config.show_markers = true;
+    end
+    -- Open towards the middle of the map, so the editor doesn't run off the screen.
+    local place = {
+        x = x, y = y,
+        pivot = { x > area.x + area.w / 2 and 1 or 0, y > area.y + area.h / 2 and 1 or 0 },
+    };
+    state.editor = { marker = marker, is_new = is_new, place = place };
+end
+
+local function draw_marker_editor()
+    local editor = state.editor;
+    if (editor == nil) then
+        return;
+    end
+    local m, place = editor.marker, editor.place;
+    local open, changed = { true }, false;
+    if (place ~= nil) then
+        local dx, dy = place.pivot[1] == 1 and -15 or 15, place.pivot[2] == 1 and -15 or 15;
+        imgui.SetNextWindowPos({ place.x + dx, place.y + dy }, ImGuiCond_Always, place.pivot);
+        editor.place = nil;
+    end
+
+    if (imgui.Begin('Map marker', open, bit.bor(ImGuiWindowFlags_AlwaysAutoResize, ImGuiWindowFlags_NoCollapse))) then
+        if (place ~= nil) then
+            imgui.SetKeyboardFocusHere();
+        end
+        local buffer = { m.note };
+        imgui.SetNextItemWidth(260);
+        imgui.InputText('Note', buffer, NOTE_LENGTH);
+        if (buffer[1] ~= m.note) then
+            m.note, changed = buffer[1], true;
+        end
+        for i, shape in ipairs(MARKER_SHAPES) do
+            if (i > 1) then
+                imgui.SameLine();
+            end
+            if (imgui.RadioButton(shape .. '##note', m.shape == shape)) then
+                m.shape, changed = shape, true;
+            end
+        end
+        imgui.SameLine();
+        if (imgui.ColorEdit4('Color##note', m.color, ImGuiColorEditFlags_NoInputs)) then
+            changed = true;
+        end
+        local show = { m.show };
+        if (imgui.Checkbox('Show the note on the map', show)) then
+            m.show, changed = show[1], true;
+        end
+
+        if (editor.is_new) then
+            if (imgui.Button('Add marker')) then
+                table.insert(state.notes.markers, m);
+                changed, editor.is_new = true, false;
+                open[1] = false;
+            end
+            imgui.SameLine();
+            if (imgui.Button('Cancel##note')) then
+                open[1] = false;
+            end
+        else
+            if (imgui.Button('Done')) then
+                open[1] = false;
+            end
+            imgui.SameLine();
+            if (imgui.Button('Delete marker')) then
+                for i, other in ipairs(state.notes.markers) do
+                    if (other == m) then
+                        table.remove(state.notes.markers, i);
+                        break;
+                    end
+                end
+                changed, open[1] = true, false;
+            end
+        end
+    end
+    imgui.End();
+
+    if (changed and not editor.is_new) then
+        queue_notes('unsaved_markers');
+    end
+    if (not open[1]) then
+        state.editor = nil;
+    end
+end
+
+---Pans with a left drag and zooms with the wheel. Runs right after the invisible button covering the map.
+local function handle_mouse(area)
+    local mx, my = imgui.GetMousePos();
+    if (imgui.IsItemActive()) then
+        if (state.mouse ~= nil) then
+            view.pan(state.view, mx - state.mouse.x, my - state.mouse.y);
+        end
+        state.mouse = { x = mx, y = my };
+    else
+        state.mouse = nil;
+    end
+
+    local hovered = imgui.IsItemHovered();
+    state.hover = hovered and { x = mx, y = my } or nil;
+    if (hovered and state.image ~= nil and imgui.IsMouseClicked(ImGuiMouseButton_Right)) then
+        edit_marker(area, mx, my);
+    end
+
+    local wheel = imgui.GetIO().MouseWheel;
+    if (wheel ~= 0 and hovered) then
+        view.zoom_at(state.view, area, wheel, mx, my);
+        remember_zoom();
+    end
+end
+
+local BLACK, WHITE = { 0, 0, 0, 1 }, { 1, 1, 1, 1 };
+
+local function to_color(c)
+    local function byte(v)
+        return math.floor(math.max(0, math.min(1, v)) * 255 + 0.5);
+    end
+    return imgui.col32(byte(c[4]), byte(c[1]), byte(c[2]), byte(c[3]));
+end
+
+---Draws a marker with the look `m`, laid out like the player marker settings. Only the arrow turns.
+local function draw_marker(draw, m, x, y, yaw)
+    local fill = m.fill and to_color(m.fill_color) or nil;
+    local line = m.outline and to_color(m.outline_color) or nil;
+    local size, width = m.size, m.outline_width;
+
+    if (m.shape == 'Circle') then
+        if (fill) then draw:AddCircleFilled({ x, y }, size, fill); end
+        if (line) then draw:AddCircle({ x, y }, size, line, 0, width); end
+    elseif (m.shape == 'Square' or m.shape == 'Diamond') then
+        local a, b, c, d = view.quad(x, y, size, m.shape == 'Diamond');
+        if (fill) then draw:AddQuadFilled(a, b, c, d, fill); end
+        if (line) then draw:AddQuad(a, b, c, d, line, width); end
+    else
+        local a, b, c = view.arrow(x, y, yaw, size);
+        if (fill) then draw:AddTriangleFilled(a, b, c, fill); end
+        if (line) then draw:AddTriangle(a, b, c, line, width); end
+    end
+end
+
+local function draw_note_markers(draw, area)
+    local function one(m)
+        local x, y = view.map_to_screen(state.view, area, m.x, m.y);
+        draw_marker(draw, {
+            shape = m.shape, size = MARKER_SIZE, fill = true, fill_color = m.color,
+            outline = true, outline_color = BLACK, outline_width = 2,
+        }, x, y, 0);
+        if (m.show and m.note ~= '') then
+            local tx, ty = x + MARKER_SIZE + 4, y - select(2, imgui.CalcTextSize(m.note)) / 2;
+            draw:AddText({ tx + 1, ty + 1 }, to_color(BLACK), m.note);
+            draw:AddText({ tx, ty }, to_color(WHITE), m.note);
+        end
+    end
+    for _, m in ipairs(state.notes.markers) do
+        one(m);
+    end
+    -- A marker being added shows up right away.
+    if (state.editor ~= nil and state.editor.is_new) then
+        one(state.editor.marker);
+    end
+end
+
+---Draws party and alliance members who are on the map being shown. Returns the name of one under the mouse.
+local function draw_members(draw, area)
+    if (not config.show_party and not config.show_alliance) then
+        return nil;
+    end
+    local hovered = nil;
+    local size = config.marker.size;
+    for _, member in ipairs(mapdata.members(state.entry.zone)) do
+        local show = config.show_party;
+        if (member.alliance) then
+            show = config.show_alliance;
+        end
+        if (show and mapdata.floor(member) == state.entry.floor) then
+            local x, y = view.map_to_screen(state.view, area, view.world_to_map(state.entry, member.x, member.y));
+            draw_marker(draw, {
+                shape = 'Circle', size = size, fill = true,
+                fill_color = member.alliance and config.alliance_color or config.party_color,
+                outline = true, outline_color = BLACK, outline_width = 2,
+            }, x, y, 0);
+            local mouse = state.hover;
+            if (mouse ~= nil and math.abs(mouse.x - x) <= size + 2 and math.abs(mouse.y - y) <= size + 2) then
+                hovered = member.name;
+            end
+        end
+    end
+    return hovered;
+end
+
+local function draw_map(area, player)
+    local draw = imgui.GetWindowDrawList();
+    local v = state.view;
+    local px, py;
+    if (player ~= nil and player.zone == state.entry.zone) then
+        px, py = view.world_to_map(state.entry, player.x, player.y);
+        -- A new map starts at the player even when not following, as the old position means nothing on it.
+        if (v.follow or state.find_player) then
+            view.follow(v, area, px, py);
+            state.find_player = false;
+        end
+    end
+
+    draw:PushClipRect({ area.x, area.y }, { area.x + area.w, area.y + area.h }, true);
+
+    local x1, y1 = view.map_to_screen(v, area, 0, 0);
+    local x2, y2 = view.map_to_screen(v, area, view.MAP_SIZE, view.MAP_SIZE);
+    local tint = imgui.col32(math.floor(config.map_opacity * 255), 255, 255, 255);
+    draw:AddImage(state.image.id, { x1, y1 }, { x2, y2 }, { 0, 0 }, { 1, 1 }, tint);
+
+    if (config.show_markers and state.notes ~= nil) then
+        draw_note_markers(draw, area);
+    end
+    local name = nil;
+    if (px ~= nil) then
+        name = draw_members(draw, area);
+        local sx, sy = view.map_to_screen(v, area, px, py);
+        draw_marker(draw, config.marker, sx, sy, player.yaw);
+    end
+
+    draw:PopClipRect();
+
+    local mouse = state.hover;
+    local marker = mouse ~= nil and marker_at(area, mouse.x, mouse.y) or nil;
+    if (name ~= nil) then
+        tooltip(name);
+    elseif (marker ~= nil and marker.note ~= '') then
+        tooltip(marker.note);
+    end
+end
+
+---Remembers where the window is, so it opens there next time.
+local function remember_window()
+    local x, y = imgui.GetWindowPos();
+    local w, h = imgui.GetWindowSize();
+    local win = config.window;
+    if (x ~= win.x or y ~= win.y or w ~= win.w or h ~= win.h) then
+        win.x, win.y, win.w, win.h = x, y, w, h;
+        queue_save();
+    end
+end
+
+---Writes the reminder of how to close the map over its top right corner.
+local function draw_close_hint(area)
+    local hint = close_hint();
+    if (hint == nil) then
+        return;
+    end
+    local x = math.max(area.x, area.x + area.w - (imgui.CalcTextSize(hint)) - 6);
+    local y = area.y + 4;
+    local draw = imgui.GetWindowDrawList();
+    draw:PushClipRect({ area.x, area.y }, { area.x + area.w, area.y + area.h }, true);
+    draw:AddText({ x + 1, y + 1 }, to_color(BLACK), hint);
+    draw:AddText({ x, y }, to_color(WHITE), hint);
+    draw:PopClipRect();
+end
+
+---Fills part of the map window with the theme's window color, as see-through as asked.
+local function fill_background(x, y, w, h, opacity)
+    local r, g, b = imgui.GetStyleColorVec4(ImGuiCol_WindowBg);
+    imgui.GetWindowDrawList():AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, opacity }));
+end
+
+---The toolbar button over the top left corner of the map. Its click area must be made before the map's,
+---or the map takes the clicks, and it must be painted after the map, or the map covers it.
+local function toolbar_toggle(area)
+    local label = config.show_toolbar and 'Hide toolbar' or 'Show toolbar';
+    local x, y = area.x + 4, area.y + 4;
+    local w, h = (imgui.CalcTextSize(label)) + 8, imgui.GetFrameHeight();
+    imgui.SetCursorScreenPos({ x, y });
+    if (imgui.InvisibleButton(label, { w, h })) then
+        config.show_toolbar = not config.show_toolbar;
+        queue_save();
+    end
+    local color = imgui.IsItemHovered() and ImGuiCol_ButtonHovered or ImGuiCol_Button;
+    return function ()
+        local r, g, b, a = imgui.GetStyleColorVec4(color);
+        local draw = imgui.GetWindowDrawList();
+        draw:AddRectFilled({ x, y }, { x + w, y + h }, to_color({ r, g, b, a }));
+        draw:AddText({ x + 4, y + (h - select(2, imgui.CalcTextSize(label))) / 2 }, to_color(WHITE), label);
+    end
+end
+
+---Draws the toolbar at a height in the window, and measures how tall it is.
+local function show_toolbar(x, y, width)
+    -- The background goes under the controls, so its height comes from the frame before.
+    fill_background(x, y, width, state.toolbar_height, config.toolbar_opacity);
+    draw_toolbar(width);
+    local _, after = imgui.GetCursorScreenPos();
+    state.toolbar_height = after - y;
+end
+
+local function draw_window(player)
+    if (state.place_window) then
+        imgui.SetNextWindowPos({ config.window.x, config.window.y }, ImGuiCond_Always);
+        imgui.SetNextWindowSize({ config.window.w, config.window.h }, ImGuiCond_Always);
+        state.place_window = false;
+    end
+    imgui.SetNextWindowSizeConstraints({ MIN_WINDOW, MIN_WINDOW }, { 10000, 10000 });
+    -- The toolbar and the map each have their own background, so the window itself has none.
+    imgui.SetNextWindowBgAlpha(0);
+    imgui.PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
+
+    local open = { true };
+    local flags = bit.bor(ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse);
+    local shown = imgui.Begin('CartographyXI', open, flags);
+    imgui.PopStyleVar();
+    if (shown) then
+        remember_window();
+        local top_x, top_y = imgui.GetCursorScreenPos();
+        local width, height = imgui.GetContentRegionAvail();
+        if (not config.show_toolbar) then
+            state.toolbar_height = 0;
+        end
+        local bottom = config.show_toolbar and config.toolbar_bottom;
+        local x, y, w, h;
+        if (bottom) then
+            x, y, w, h = top_x, top_y, width, height - state.toolbar_height;
+        else
+            if (config.show_toolbar) then
+                show_toolbar(top_x, top_y, width);
+            end
+            x, y = imgui.GetCursorScreenPos();
+            w, h = imgui.GetContentRegionAvail();
+        end
+        if (w > 0 and h > 0) then
+            local area = { x = x, y = y, w = w, h = h };
+            state.area = area;
+            fill_background(x, y, w, h, config.same_as_toolbar and config.toolbar_opacity or config.background_opacity);
+            local paint_toggle = toolbar_toggle(area);
+            imgui.SetCursorScreenPos({ x, y });
+            imgui.InvisibleButton('cartographyxi_map', { w, h });
+            handle_mouse(area);
+            if (state.image ~= nil) then
+                draw_map(area, player);
+            else
+                imgui.SetCursorScreenPos({ x + 10, y + h / 2 });
+                imgui.TextWrapped(state.error or state.message or 'Waiting for the map...');
+            end
+            draw_close_hint(area);
+            paint_toggle();
+        end
+        if (bottom) then
+            imgui.SetCursorScreenPos({ top_x, top_y + h });
+            show_toolbar(top_x, top_y + h, width);
+        end
+    end
+    imgui.End();
+
+    if (not open[1]) then
+        config.visible = false;
+        queue_save();
+    end
+end
+
+settings.register('settings', 'cartographyxi_settings', function (s)
+    if (s ~= nil) then
+        config = own(s);
+        binds = { keys = load_binds('keys'), buttons = load_binds('buttons') };
+        restore_zoom();
+        reload_image();
+        state.place_window = true;
+    end
+end);
+
+ashita.events.register('load', 'cartographyxi_load', function ()
+    state.ready, state.error = mapdata.init();
+    if (not state.ready) then
+        say(state.error);
+    end
+end);
+
+ashita.events.register('unload', 'cartographyxi_unload', function ()
+    save_notes();
+    settings.save();
+    mapimage.release(state.image);
+    state.image = nil;
+end);
+
+ashita.events.register('command', 'cartographyxi_command', function (e)
+    local args = e.command:args();
+    if (#args == 0 or (args[1]:lower() ~= '/cartographyxi' and args[1]:lower() ~= '/cxi')) then
+        return;
+    end
+    e.blocked = true;
+
+    if (#args == 1) then
+        toggle_map();
+    elseif (args[2]:lower() == 'reset') then
+        config.window = copy(defaults.window);
+        config.visible = true;
+        state.place_window = true;
+        state.view.follow = true;
+        queue_save();
+    elseif (args[2]:lower() == 'settings') then
+        state.settings_open[1] = not state.settings_open[1];
+    elseif (args[2]:lower() == 'notepad') then
+        toggle_notepad();
+    else
+        say('/cxi shows or hides the map. /cxi settings opens the settings. /cxi notepad opens the notepad. /cxi reset puts the window back where it started.');
+    end
+end);
+
+local function is_down(key)
+    return bit.band(ffi.C.GetKeyState(key), 0x8000) ~= 0;
+end
+
+---Feeds a key or button to the bind being set, and stores the bind once it is complete.
+local function record(key, down)
+    local r = state.recording;
+    local result = keybinds.record(r.keys, key, down);
+    if (result == nil) then
+        return;
+    end
+    state.recording = nil;
+    if (result == 'done') then
+        -- Another action using the same keys loses them.
+        for _, other in ipairs(ACTIONS) do
+            if (keybinds.same(binds[r.kind][other.key], r.keys)) then
+                set_bind(r.kind, other.key, {});
+            end
+        end
+        set_bind(r.kind, r.action, r.keys);
+    end
+end
+
+local function zoom_by(action, notches)
+    set_zoom(state.view.zoom * view.ZOOM_STEP ^ (action == 'zoom_in' and notches or -notches));
+end
+
+local function typing()
+    local open = AshitaCore:GetChatManager():IsInputOpen();
+    return (open ~= 0 and open ~= false) or imgui.GetIO().WantTextInput;
+end
+
+ashita.events.register('key', 'cartographyxi_key', function (e)
+    local key, down, held = keybinds.read_event(e.wparam, e.lparam);
+
+    if (state.recording ~= nil) then
+        e.blocked = true;
+        -- While a controller bind is being set, the keyboard can only cancel it.
+        if (state.recording.kind == 'keys' or keybinds.is_cancel(key)) then
+            record(key, down);
+        end
+        return;
+    end
+
+    if (e.blocked or not down or typing()) then
+        return;
+    end
+    local action = keybinds.find(binds.keys, key, is_down);
+    if (action == nil) then
+        return;
+    end
+    e.blocked = true;
+
+    if (action == 'toggle') then
+        -- Holding the keys must not make the map flicker.
+        if (not held) then
+            toggle_map();
+        end
+    elseif (config.visible) then
+        zoom_by(action, 1);
+    end
+end);
+
+---Returns true to keep a button press from the game.
+local function on_button(code, down)
+    state.held_zoom = nil;
+    if (state.recording ~= nil and state.recording.kind == 'buttons') then
+        record(code, down);
+        return true;
+    end
+    if (not down) then
+        return false;
+    end
+
+    local action = keybinds.find_held(binds.buttons, controller.held);
+    if (action == nil) then
+        return false;
+    end
+    if (action == 'toggle') then
+        toggle_map();
+    elseif (config.visible) then
+        zoom_by(action, 1);
+        local now = os.clock();
+        state.held_zoom = { action = action, last = now, starts = now + HOLD_DELAY_SECONDS };
+    end
+    return true;
+end
+
+---Controllers don't repeat a held button the way a keyboard does, so keep zooming here.
+local function update_held_zoom()
+    local h, now = state.held_zoom, os.clock();
+    if (h == nil) then
+        return;
+    end
+    if (now >= h.starts) then
+        zoom_by(h.action, (now - math.max(h.last, h.starts)) * HOLD_ZOOM_PER_SECOND);
+    end
+    h.last = now;
+end
+
+ashita.events.register('xinput_button', 'cartographyxi_xinput', function (e)
+    controller.handle(e, true, on_button);
+end);
+
+ashita.events.register('dinput_button', 'cartographyxi_dinput', function (e)
+    controller.handle(e, false, on_button);
+end);
+
+ashita.events.register('d3d_present', 'cartographyxi_present', function ()
+    if (state.save_at ~= nil and os.clock() >= state.save_at) then
+        state.save_at = nil;
+        settings.save();
+    end
+    if (state.notes_save_at ~= nil and os.clock() >= state.notes_save_at) then
+        save_notes();
+    end
+    update_held_zoom();
+    -- Said once the character is in the game, where the chat log shows it and their own binds are loaded.
+    if (not state.announced and mapdata.player() ~= nil) then
+        state.announced = true;
+        local names = toggle_binds();
+        say(names ~= nil and ('Press %s to show or hide the map.'):format(names) or 'Type /cxi to show or hide the map.');
+    end
+    if (not config.visible and not state.settings_open[1] and not state.notepad_open[1]) then
+        return;
+    end
+
+    -- Nothing to show while zoning or logged out.
+    local player = mapdata.player();
+    if (player == nil) then
+        return;
+    end
+    if (state.ready and (config.visible or state.notepad_open[1])) then
+        update_map(player);
+    end
+    if (config.visible) then
+        draw_window(player);
+        draw_marker_editor();
+    end
+    draw_notepad();
+    draw_settings();
+end);
