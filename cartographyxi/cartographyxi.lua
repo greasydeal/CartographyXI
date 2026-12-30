@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.44';
+addon.version   = '0.45';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -1657,7 +1657,16 @@ ashita.events.register('command', 'cartographyxi_command', function (e)
     end
 end);
 
+local di_down = {}; -- DirectInput codes of the keys that input last reported as held.
+
+---Whether a key is held. Windows can be behind DirectInput, so either one saying so counts: a Ctrl that is
+---missed would turn the game's Ctrl + M into the addon's M.
 local function is_down(key)
+    for _, code in ipairs(keybinds.dik(key)) do
+        if (di_down[code]) then
+            return true;
+        end
+    end
     return bit.band(ffi.C.GetKeyState(key), 0x8000) ~= 0;
 end
 
@@ -1736,9 +1745,10 @@ end
 
 ashita.events.register('key_data', 'cartographyxi_key_data', function (e)
     if (e.down == false or e.down == 0) then
-        taken[e.key] = nil;
+        taken[e.key], di_down[e.key] = nil, nil;
         return;
     end
+    di_down[e.key] = true;
     local key = keybinds.from_dik(e.key);
     if (recording() or (not typing() and key ~= nil and keybinds.claims(live_binds(), key, is_down))) then
         taken[e.key] = true;
@@ -1762,6 +1772,9 @@ ashita.events.register('key_state', 'cartographyxi_key_state', function (e)
     local live = not all and not typing() and live_binds() or nil;
     -- Decide on every key before removing any, as a bind may need two of them.
     local remove = {};
+    for code = 0, math.min(e.size, 256) - 1 do
+        di_down[code] = data[code] ~= 0 or nil;
+    end
     for code = 0, math.min(e.size, 256) - 1 do
         if (data[code] == 0) then
             taken[code] = nil;

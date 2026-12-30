@@ -416,6 +416,15 @@ bind('toggle', M); ui.chat = 0;
 assert(press_data(50) and not press_data(49), 'the bound key is kept from the game');
 assert(game_sees(50, 49) == '49', 'and stays kept while held'); assert(not press_data(50, false));
 ui.chat = 0x11; assert(not press_data(50) and game_sees(50) == '50', 'typing still works'); ui.chat = 0; game_sees();
+-- With M alone bound, M with Ctrl, Alt or Shift is the game's, even when only DirectInput knows they are held.
+game_sees();
+for _, mod in ipairs({ 29, 157, 56, 184, 42, 54 }) do
+    assert(not press_data(mod) and not press_data(50), 'the combination reaches the game');
+    assert(game_sees(mod, 50) == table.concat(mod < 50 and { mod, 50 } or { 50, mod }, ','));
+    assert(not key_down(M).blocked and present().drawn, 'and leaves the map alone'); key_up(M);
+    press_data(mod, false); press_data(50, false); game_sees();
+end
+assert(press_data(50), 'M alone is still the addon\'s'); press_data(50, false); game_sees();
 bind('toggle', CTRL, M);
 assert(game_sees(50) == '50', 'M without Ctrl is the game\'s');
 game_sees(); assert(game_sees(29, 50) == '29', 'the combination takes M');
