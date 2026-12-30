@@ -21,6 +21,12 @@ Right-click anywhere on the map to leave yourself a note. Pick a shape and color
 
 <img src="docs/map-marker.png" alt="Adding a map marker with a note" width="430">
 
+## Every map, wherever you are
+
+Planning your next trip? Browse any zone by region without leaving where you stand. Keep the ones you need open side by side in their own windows.
+
+![The list of other maps, with two more maps open in their own windows](docs/other-maps.png)
+
 ## Settings
 
 Set it up once, just the way you like it: toolbar on top or bottom, see-through backgrounds, window size, your own player marker, party and alliance colors, and key or controller binds. Changed your mind? Reset to defaults any time.
