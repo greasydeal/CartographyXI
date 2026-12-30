@@ -94,6 +94,7 @@ local tmp = folder .. '/ROM/17/42.DAT';
 -- Fake Ashita -------------------------------------------------------------------------------------
 local me = { zone = 100, x = 0, y = 0, z = 5, yaw = 0, zoning = 0 };
 local members = {}; -- By party slot: 1 to 5 are the party, 6 to 17 the alliance.
+local sent = {}; -- Packets the addon has sent.
 local events, saves, clock, printed = {}, 0, 0, {};
 os.clock = function () return clock; end
 print = function (s) table.insert(printed, s); end
@@ -134,6 +135,7 @@ AshitaCore = {
         }; end,
     }; end,
     GetChatManager = function () return { IsInputOpen = function () return ui.chat or 0; end }; end,
+    GetPacketManager = function () return { AddOutgoingPacket = function (_, id, data) table.insert(sent, { id = id, data = data }); end }; end,
     GetInstallPath = function () return folder; end,
     GetResourceManager = function () return { GetString = function (_, _, id) return 'Zone ' .. id; end, GetFilePath = function (_, id)
         if (files[id] == nil) then return ''; end
@@ -416,6 +418,15 @@ bind('toggle', M); ui.chat = 0;
 assert(press_data(50) and not press_data(49), 'the bound key is kept from the game');
 assert(game_sees(50, 49) == '49', 'and stays kept while held'); assert(not press_data(50, false));
 ui.chat = 0x11; assert(not press_data(50) and game_sees(50) == '50', 'typing still works'); ui.chat = 0; game_sees();
+-- With M alone bound, M with Ctrl, Alt or Shift is the game's, even when only DirectInput knows they are held.
+game_sees();
+for _, mod in ipairs({ 29, 157, 56, 184, 42, 54 }) do
+    assert(not press_data(mod) and not press_data(50), 'the combination reaches the game');
+    assert(game_sees(mod, 50) == table.concat(mod < 50 and { mod, 50 } or { 50, mod }, ','));
+    assert(not key_down(M).blocked and present().drawn, 'and leaves the map alone'); key_up(M);
+    press_data(mod, false); press_data(50, false); game_sees();
+end
+assert(press_data(50), 'M alone is still the addon\'s'); press_data(50, false); game_sees();
 bind('toggle', CTRL, M);
 assert(game_sees(50) == '50', 'M without Ctrl is the game\'s');
 game_sees(); assert(game_sees(29, 50) == '29', 'the combination takes M');
@@ -617,7 +628,9 @@ members[6] = nil;
 for key, value in pairs({ zone = 5, gone = true, id = 9, flags = 0, x = 77 }) do
     local old = members[1][key]; members[1][key] = value; assert(dots() == alone, key); members[1][key] = old;
 end
-assert(dots() == alone + 1); members = {};
+assert(dots() == alone + 1);
+
+members = {};
 
 -- Right-clicking the map adds a marker, and right-clicking a marker changes it.
 local function click(label) ui.click = label; present(); ui.click = nil; end
@@ -756,6 +769,40 @@ local function backings()
     return n;
 end
 assert(backings() >= 2, 'reminders are backed');
+-- A member too far off to be loaded is asked for, at most every five seconds, and drawn from the answer.
+local ffi_ = require 'ffi';
+struct = { unpack = function (kind, data, at)
+    local types = { L = 'uint32_t', H = 'uint16_t', f = 'float' };
+    local value = ffi_.new(types[kind] .. '[1]');
+    ffi_.copy(value, data:sub(at, at + ffi_.sizeof(value) - 1), ffi_.sizeof(value));
+    return tonumber(value[0]);
+end };
+local function answer(id, zone, x, height, y)
+    local data = ffi_.new('uint8_t[24]');
+    ffi_.cast('uint32_t*', data + 4)[0] = id; ffi_.cast('uint16_t*', data + 8)[0] = zone;
+    local at = ffi_.cast('float*', data + 12); at[0], at[1], at[2] = x, height, y;
+    events.packet_in({ id = 0x0A0, data = ffi_.string(data, 24) });
+end
+sent = {}; members = { [1] = { name = 'Ann', x = 10, y = 0, z = 0, gone = true } };
+present(10); answer(501, me.zone, me.x + 10, me.z, me.y);
+assert(saved.far_members == false and #sent == 0, 'off by default: nothing sent');
+local alone = dots(); -- Nor is an answer to the game's own request used.
+events.command({ command = '/cxi settings' }); click('Show members anywhere in the zone'); events.command({ command = '/cxi settings' });
+assert(saved.far_members == true);
+members = {}; sent = {}; present(10); assert(#sent == 0, 'nobody is far off');
+members = { [1] = { name = 'Ann', x = 10, y = 0, z = 0, gone = true } };
+present(10); assert(#sent == 1 and sent[1].id == 0x0D2);
+assert(table.concat(sent[1].data, ',') == ('210,4,0,0,%d,0,0,0'):format(me.zone), 'the current zone');
+present(1); present(1); assert(#sent == 1, 'not again within five seconds'); present(4); assert(#sent == 2);
+assert(dots() == alone, 'nothing to draw before an answer');
+answer(501, me.zone, me.x + 10, me.z, me.y); assert(dots() == alone + 1);
+answer(501, me.zone + 1, me.x, me.z, me.y); assert(dots() == alone, 'an answer for another zone');
+answer(501, me.zone, me.x + 10, me.z, me.y); present(20); assert(dots() == alone, 'old answers are dropped');
+sent = {}; click('Party'); click('Alliance'); present(10); present(10); assert(#sent <= 1, 'not asked while unticked');
+sent = {}; present(10); assert(#sent == 0); click('Party'); click('Alliance');
+events.command({ command = '/cxi' }); present(); sent = {}; present(10); assert(#sent == 0, 'not asked with the map closed');
+events.command({ command = '/cxi' }); present();
+members = {};
 local textures = alive;
 click('Other maps'); click('##window_100'); present(); f = present();
 assert(f.menu and f.extra['1'] == 'Zone 100' and #f.images == 2 and alive == textures + 1, 'its own window and image');
@@ -815,6 +862,7 @@ events.unload(); assert(alive == 0, 'textures freed on unload');
 assert(stored('notepad', '101_1') == 'Last', 'resetting the settings keeps notes, and unloading saves them');
 
 -- A game update that moves the data gives a message, not a crash.
+events.command({ command = '/cxi settings' }); assert(not present().settings);
 printed = {}; signatures = {}; events.load(); assert(#printed == 1);
 f = present(); assert(f.text:find('game update'));
 

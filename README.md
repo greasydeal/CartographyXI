@@ -10,10 +10,10 @@
 - **Fits your screen.** Resize it, zoom it, make it see-through, or hide the toolbar for a clean map.
 - **Make it your own.** Drop markers on that rare spawn or hard-to-find door, and keep a notepad for every map and floor.
 - **Look ahead.** Browse any other map by region, or pin one open in its own window while you travel.
-- **Find your friends.** See nearby party and alliance members, and hover to see who's who.
+- **Find your friends.** See nearby party and alliance members, or switch on finding them anywhere in your zone. Hover to see who's who.
 - **Keyboard or controller.** Open the map with one press, using whatever keys or buttons suit you.
 - **Your maps, your style.** Uses the game's own maps, or your XIPivot map pack. Switch with a click.
-- **Nothing extra to download,** and nothing sent to the server. It reads what your game already knows.
+- **Nothing extra to download.** Nothing is sent to the server unless you switch on **Show members anywhere in the zone**, which makes the same position request as the game's own map, at most every 5 seconds.
 
 ## Map markers
 
@@ -48,7 +48,7 @@ It is made for Ashita 4.30.
 
 ## Quick controls
 
-**M** opens and closes the map. A bound key is used by the addon only, so the game no longer sees it (in a combination such as Ctrl + M, the game still sees Ctrl).
+**M** opens and closes the map. The addon takes a key only when you press it exactly as bound. With **M** bound, **Ctrl + M**, **Alt + M** and **Shift + M** still do what they normally do in the game. What is bound is used by the addon only (if you bind a combination such as Ctrl + M, the game still sees Ctrl on its own).
 
 While the map is open, **.** zooms in and **/** zooms out. To type a command that starts with **/**, press Space to open the chat line first.
 

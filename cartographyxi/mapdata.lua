@@ -75,9 +75,19 @@ function mapdata.player()
     };
 end
 
----Returns the party and alliance members the game has positions for: { name, alliance, x, y, z }.
----The game only knows where members are while they are close enough to be loaded.
-function mapdata.members(zone)
+-- Where the server last said members are, by their server id.
+local reports = {};
+-- A report is shown for this long, which allows for a couple of lost replies.
+local REPORT_SECONDS = 15;
+
+---Takes the server's answer to a map request: where one member is. `z` is height.
+function mapdata.report(id, zone, x, y, z)
+    reports[id] = { zone = zone, x = x, y = y, z = z, time = os.clock() };
+end
+
+---Returns the active members of the party and alliance in a zone: { index, alliance, target }. `target` is
+---their entity while they are close enough for the game to have them loaded, else nil.
+local function in_zone(zone)
     local mm = AshitaCore:GetMemoryManager();
     local party, entity = mm:GetParty(), mm:GetEntity();
     local result = {};
@@ -85,20 +95,59 @@ function mapdata.members(zone)
         if (party:GetMemberIsActive(i) ~= 0 and party:GetMemberZone(i) == zone) then
             local target = party:GetMemberTargetIndex(i);
             -- A member who is out of range leaves old data behind, possibly of someone else.
-            if (target ~= 0 and entity:GetRawEntity(target) ~= nil
+            local loaded = target ~= 0 and entity:GetRawEntity(target) ~= nil
                 and entity:GetServerId(target) == party:GetMemberServerId(i)
-                and bit.band(entity:GetRenderFlags0(target), RENDERED) ~= 0) then
-                table.insert(result, {
-                    name = party:GetMemberName(i),
-                    alliance = i >= PARTY_SIZE,
-                    x = entity:GetLocalPositionX(target),
-                    y = entity:GetLocalPositionY(target),
-                    z = entity:GetLocalPositionZ(target),
-                });
-            end
+                and bit.band(entity:GetRenderFlags0(target), RENDERED) ~= 0;
+            table.insert(result, { index = i, alliance = i >= PARTY_SIZE, target = loaded and target or nil });
         end
     end
     return result;
+end
+
+---Returns the party and alliance members there is a position for: { name, alliance, x, y, z }. It comes from
+---the game while they are loaded, and otherwise from the server's last report, if that is recent.
+function mapdata.members(zone)
+    local mm = AshitaCore:GetMemoryManager();
+    local party, entity = mm:GetParty(), mm:GetEntity();
+    local result = {};
+    for _, member in ipairs(in_zone(zone)) do
+        local at = nil;
+        if (member.target ~= nil) then
+            at = {
+                x = entity:GetLocalPositionX(member.target),
+                y = entity:GetLocalPositionY(member.target),
+                z = entity:GetLocalPositionZ(member.target),
+            };
+        else
+            local report = reports[party:GetMemberServerId(member.index)];
+            if (report ~= nil and report.zone == zone and os.clock() - report.time <= REPORT_SECONDS) then
+                at = report;
+            end
+        end
+        if (at ~= nil) then
+            table.insert(result, {
+                name = party:GetMemberName(member.index),
+                alliance = member.alliance,
+                x = at.x, y = at.y, z = at.z,
+            });
+        end
+    end
+    return result;
+end
+
+---Whether a party or alliance member of interest is in the zone without being loaded, so that only the server
+---knows where they are.
+function mapdata.distant(zone, party, alliance)
+    for _, member in ipairs(in_zone(zone)) do
+        local wanted = party;
+        if (member.alliance) then
+            wanted = alliance;
+        end
+        if (wanted and member.target == nil) then
+            return true;
+        end
+    end
+    return false;
 end
 
 ---Asks the game which floor a position is on. Returns nil when the zone's map data is not loaded yet.
