@@ -385,7 +385,7 @@ local function shows(text)
     return false;
 end
 assert(shows('Show or hide: M') and shows('Zoom in: Not set'), 'M is the default');
-assert(shows('Zoom in: .') and shows('Zoom out: /') and defaults.keys.zoom_in == '190' and defaults.keys.zoom_out == '191', 'period and slash zoom');
+assert(shows('Zoom in: ,') and shows('Zoom out: .') and defaults.keys.zoom_in == '188' and defaults.keys.zoom_out == '190', 'comma and period zoom');
 key_down(M); key_up(M); assert(not present().drawn, 'M hides the map'); key_down(M); key_up(M);
 bind('toggle', M, 0xA2); assert(shows('Show or hide: Ctrl + M'), 'recorded in any order, left Ctrl counts as Ctrl');
 bind('zoom_in', M); bind('zoom_out', M, N);
