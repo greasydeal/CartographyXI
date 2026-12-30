@@ -1,6 +1,6 @@
 addon.name      = 'cartographyxi';
 addon.author    = 'greasydeal';
-addon.version   = '0.39';
+addon.version   = '0.40';
 addon.desc      = 'Shows the current zone\'s map and your position in a resizable, zoomable, see-through window.';
 addon.link      = 'https://github.com/greasydeal/CartographyXI';
 
@@ -34,6 +34,7 @@ local MAP_SOURCES = {
     { key = 'game', label = 'Original' },
 };
 local MARKER_SIZE = 6;
+local LABEL_OPACITY = 0.3; -- The backing behind labels on a map.
 local MARKER_COLOR = { 1.0, 0.3, 0.25, 1.0 };
 local MARKER_SHAPES = { 'Circle', 'Square', 'Diamond' };
 local NOTE_LENGTH = 200;
@@ -1022,6 +1023,14 @@ local function draw_marker(draw, m, x, y, yaw)
     end
 end
 
+---Writes a label on a map, on a faint backing so it can be read over any part of it.
+local function draw_label(draw, x, y, text)
+    local w, h = imgui.CalcTextSize(text);
+    draw:AddRectFilled({ x - 3, y - 1 }, { x + w + 3, y + h + 1 }, to_color({ 0, 0, 0, LABEL_OPACITY }));
+    draw:AddText({ x + 1, y + 1 }, to_color(BLACK), text);
+    draw:AddText({ x, y }, to_color(WHITE), text);
+end
+
 local function draw_note_markers(draw, pane, area)
     local function one(m)
         local x, y = view.map_to_screen(pane.view, area, m.x, m.y);
@@ -1031,8 +1040,7 @@ local function draw_note_markers(draw, pane, area)
         }, x, y, 0);
         if (m.show and m.note ~= '') then
             local tx, ty = x + MARKER_SIZE + 4, y - select(2, imgui.CalcTextSize(m.note)) / 2;
-            draw:AddText({ tx + 1, ty + 1 }, to_color(BLACK), m.note);
-            draw:AddText({ tx, ty }, to_color(WHITE), m.note);
+            draw_label(draw, tx, ty, m.note);
         end
     end
     for _, m in ipairs(pane.notes.markers) do
@@ -1140,8 +1148,7 @@ local function draw_over_map(area, text, right, y)
     local x = math.max(area.x, area.x + area.w - (imgui.CalcTextSize(text)) - right);
     local draw = imgui.GetWindowDrawList();
     draw:PushClipRect({ area.x, area.y }, { area.x + area.w, area.y + area.h }, true);
-    draw:AddText({ x + 1, y + 1 }, to_color(BLACK), text);
-    draw:AddText({ x, y }, to_color(WHITE), text);
+    draw_label(draw, x, y, text);
     draw:PopClipRect();
 end
 

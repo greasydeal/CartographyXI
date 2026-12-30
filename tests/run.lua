@@ -657,7 +657,9 @@ click('Always turn it back on'); assert(saved.follow_on_open == true); events.co
 local function alpha(v) return math.floor(v * 255 + 0.5); end
 ui.toolbar = 80; present(); f = present();
 local bar, back = f.rects[1], f.rects[2];
-assert(f.bg == 0 and #f.rects == 6 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
+local backgrounds = 0; -- Every rect but the ones behind labels.
+for _, rect in ipairs(f.rects) do if (rect.alpha ~= alpha(0.3)) then backgrounds = backgrounds + 1; end end
+assert(f.bg == 0 and backgrounds == 6 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
 assert(bar.alpha == alpha(0.35) and back.alpha == alpha(0.35));
 events.command({ command = '/cxi settings' });
 ui.slide = 'Toolbar background opacity'; present(); ui.slide = nil; f = present();
@@ -736,6 +738,13 @@ assert(press_mouse('in_menu').menu, 'clicks in the list leave it open');
 assert(press_mouse('on_button').menu, 'its own button does not close and reopen it');
 ui.left = true; present(); ui.left = nil; assert(not present().menu);
 click('Other maps'); ui.right = true; present(); ui.right = false; assert(not present().menu, 'right clicks too');
+-- Labels on the map have a faint backing: the two reminders, and a marker's note.
+local function backings()
+    local n = 0;
+    for _, rect in ipairs(present().rects) do if (rect.alpha == 76 or rect.alpha == 77) then n = n + 1; end end
+    return n;
+end
+assert(backings() >= 2, 'reminders are backed');
 local textures = alive;
 click('Other maps'); click('##window_100'); present(); f = present();
 assert(f.menu and f.extra['1'] == 'Zone 100' and #f.images == 2 and alive == textures + 1, 'its own window and image');
