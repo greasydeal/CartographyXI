@@ -612,9 +612,9 @@ assert(f.bg == 0 and #f.rects == 2 and bar.a[2] == ui.win[2] and bar.b[2] == ui.
 assert(bar.alpha == alpha(0.35) and back.alpha == alpha(0.35));
 events.command({ command = '/cxi settings' });
 ui.slide = 'Toolbar background opacity'; present(); ui.slide = nil; f = present();
-assert(f.rects[1].alpha == alpha(0.5) and f.rects[2].alpha == alpha(0.35) and saved.background_opacity == 0.35);
-click('Same as toolbar'); f = present(); assert(saved.same_as_toolbar and f.rects[2].alpha == alpha(0.5));
-click('Same as toolbar'); assert(present().rects[2].alpha == alpha(0.35), 'its own value is kept');
+assert(saved.same_as_toolbar and f.rects[1].alpha == alpha(0.5) and f.rects[2].alpha == alpha(0.5), 'the map follows the toolbar by default');
+click('Same as toolbar'); f = present(); assert(not saved.same_as_toolbar and f.rects[2].alpha == alpha(0.35), 'its own value is kept');
+click('Same as toolbar'); assert(present().rects[2].alpha == alpha(0.5));
 click('Default##toolbar'); assert(saved.toolbar_opacity == 0.35);
 events.command({ command = '/cxi settings' }); ui.toolbar = nil;
 
@@ -624,7 +624,7 @@ ui.win[3], ui.win[4] = 700, 400; saved.background_opacity, saved.map_opacity = 0
 saved.marker.shape, saved.marker.size, saved.marker.fill_color[1] = 'Arrow', 20, 0;
 click('Default##w'); present(); assert(saved.window.w == 700 and saved.window.h == 400 and ui.win[3] == 700);
 click('Default##h'); present(); assert(saved.window.h == 600 and ui.win[4] == 600 and saved.background_opacity == 0.9);
-click('Default##background'); assert(saved.background_opacity == 0.35 and saved.marker.size == 20);
+click('Same as toolbar'); click('Default##background'); click('Same as toolbar'); assert(saved.background_opacity == 0.35 and saved.marker.size == 20);
 click('Default##marker'); f = present();
 assert(saved.marker.shape == 'Circle' and saved.marker.size == 4 and saved.marker.fill_color[1] == 1 and saved.map_opacity == 0.5);
 assert(saved.marker ~= defaults.marker and saved.marker.fill_color ~= defaults.marker.fill_color, 'its own copy');
