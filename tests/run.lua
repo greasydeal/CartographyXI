@@ -72,6 +72,7 @@ entry(0, 100, 0, 0, 4, 1, -256, -256);
 entry(1, 101, 1, 1, -8, 2, 10, -20);
 entry(2, 101, 2, 2, 4, 3, 0, 0);
 entry(3, 101, 2, 2, 9, 7, 0, 0); -- Duplicate: the first one wins.
+entry(4, 101, 3, 1, -8, 2, 10, -20); -- Another floor on the same map as floor 1.
 local signatures = { ['8A0D'] = 0x1000, ['8B54'] = 0x2000, ['8B74'] = 0x3000 };
 
 -- Fake DAT files, laid out like the game's: a 44-byte image header at 0x41, then the palette or pixels --------
@@ -159,7 +160,9 @@ package.preload['settings'] = function () return {
 
 -- Fake ImGui --------------------------------------------------------------------------------------
 ImGuiCond_FirstUseEver, ImGuiMouseButton_Right, ImGuiInputTextFlags_AllowTabInput = 4, 1, 32;
-ImGuiCol_WindowBg, ImGuiCol_Button, ImGuiCol_ButtonHovered = 2, 21, 22;
+ImGuiCol_WindowBg, ImGuiCol_Button, ImGuiCol_ButtonHovered, ImGuiCol_ButtonActive = 2, 21, 22, 23;
+ImGuiCond_Appearing = 8;
+ImGuiMouseButton_Left, ImGuiHoveredFlags_ChildWindows, ImGuiHoveredFlags_AllowWhenBlockedByActiveItem = 0, 1, 128;
 ImGuiCond_Always, ImGuiStyleVar_WindowPadding = 1, 2;
 ImGuiWindowFlags_NoScrollbar, ImGuiWindowFlags_NoScrollWithMouse, ImGuiWindowFlags_NoCollapse = 8, 16, 32;
 ImGuiWindowFlags_AlwaysAutoResize = 64;
@@ -171,9 +174,11 @@ local drawlist = {
     AddImage = function (_, id, a, b, _, _, col)
         for _, t in ipairs(fake_textures) do assert(t.addr ~= id or not t.freed, 'drew a freed texture'); end
         frame.image = { id = id, a = a, b = b, col = col };
+        table.insert(frame.images, frame.image);
     end,
     AddText = function (_, at, _, s) frame.labels[s] = at; end,
     AddRectFilled = function (_, a, b, col) table.insert(frame.rects, { a = a, b = b, alpha = bit.rshift(col, 24) }); end,
+    AddRect = function () end,
     AddTriangleFilled = function (_, a, b, c, col) frame.arrow, frame.fill = { a, b, c }, col; end,
     AddTriangle = function (_, _, _, _, col, width) frame.line, frame.width = col, width; end,
     AddCircleFilled = function (_, at, r, col) table.insert(frame.circles, { at = at, col = col }); frame.circle, frame.fill = r, col; end,
@@ -189,7 +194,7 @@ local function item(name)
     frame.same = false;
 end
 local imgui = {
-    SetNextWindowPos = function (p, _, pivot) if (pivot) then frame.editor_at = { p, pivot }; return; end ui.win[1], ui.win[2] = p[1], p[2]; end,
+    SetNextWindowPos = function (p, cond, pivot) if (cond == ImGuiCond_FirstUseEver) then return; end if (pivot) then frame.editor_at = { p, pivot }; return; end ui.win[1], ui.win[2] = p[1], p[2]; end,
     SetNextWindowSize = function (s, cond) if (cond == ImGuiCond_FirstUseEver) then return; end ui.win[3], ui.win[4] = s[1], s[2]; end,
     SetNextWindowSizeConstraints = function () end,
     SetNextWindowBgAlpha = function (a) frame.bg = a; end,
@@ -197,6 +202,10 @@ local imgui = {
     Begin = function (name, open)
         depth = depth + 1;
         if (name == 'CartographyXI') then frame.drawn = true; if (ui.close) then open[1] = false; end elseif (name == 'Map marker') then frame.editor = true;
+        elseif (name:find('###cartographyxi_menu')) then frame.menu = true;
+        elseif (name:find('###cartographyxi_window_')) then
+            local title, id = name:match('^(.-)###cartographyxi_window_(.+)$');
+            frame.extra[id] = title; if (ui.close_extra == id) then open[1] = false; end
         elseif (name:find('###cartographyxi_notepad')) then frame.notepad = name:match('^(.-)###');
         else frame.settings = true; end
         return true;
@@ -209,8 +218,10 @@ local imgui = {
     GetCursorScreenPos = function () return ui.win[1], (frame.cursor or ui.win[2]) + (frame.drew and ui.toolbar or 0); end,
     SetCursorScreenPos = function (p) frame.cursor, frame.drew = p[2], false; end,
     GetContentRegionAvail = function () return ui.win[3], ui.win[4]; end,
-    InvisibleButton = function (label) return ui.click == label; end,
-    IsItemActive = function () return ui.active; end, IsItemHovered = function () return true; end,
+    InvisibleButton = function (label) frame.last = label; return ui.click == label; end,
+    IsItemActive = function () return ui.active; end,
+    IsItemHovered = function () if (frame.last == 'Other maps') then return ui.on_button; end return true; end,
+    IsWindowHovered = function () return ui.in_menu; end,
     GetMousePos = function () return ui.mouse[1], ui.mouse[2]; end,
     GetIO = function () return { MouseWheel = ui.wheel, WantTextInput = ui.typing or false }; end,
     GetWindowDrawList = function () return drawlist; end,
@@ -226,12 +237,15 @@ local imgui = {
     GetStyle = function () return { FramePadding = { x = 4 }, ItemSpacing = { x = 8 }, ItemInnerSpacing = { x = 4 } }; end,
     GetFrameHeight = function () return 21; end, SetCursorPosX = function (x) frame.at, frame.wrapped = x, true; end,
     BeginTooltip = function () depth = depth + 1; frame.in_tip = true; end, EndTooltip = function () depth = depth - 1; frame.in_tip = false; end,
-    IsMouseClicked = function (b) return ui.right and b == 1; end, SetKeyboardFocusHere = function () end,
+    IsMouseClicked = function (b) return (ui.right and b == 1) or (ui.left and b == 0); end, SetKeyboardFocusHere = function () end,
     InputText = function (label, buffer) if (ui.note) then buffer[1] = ui.note; end end,
     InputTextMultiline = function (label, buffer) frame.pad, frame.pad_id = buffer[1], label; if (ui.pad) then buffer[1] = ui.pad; end end,
     TextUnformatted = function (s) if (frame.in_tip) then frame.tip = s; return; end item(s); end,
     BeginDisabled = function (on) depth = depth + 1; frame.disabled, ui.disabled = on, on; end,
     EndDisabled = function () depth = depth - 1; ui.disabled = false; end,
+    CollapsingHeader = function (name) table.insert(frame.headers, name); return true; end,
+    Selectable = function (label, on) frame.entries[label] = on; return ui.click == label; end,
+    SetNextItemOpen = function () end, SetNextWindowFocus = function () frame.focused = true; end,
     AlignTextToFramePadding = function () end,
     CalcTextSize = function (s) return #s * 7, 13; end,
     SetNextItemWidth = function (w) frame.slider = frame.slider or w; end,
@@ -252,7 +266,7 @@ package.preload['imgui'] = function () return imgui; end
 
 local function present(seconds)
     clock = clock + (seconds or 1);
-    frame = { texts = {}, rows = {}, circles = {}, labels = {}, rects = {}, values = {} };
+    frame = { texts = {}, rows = {}, circles = {}, labels = {}, rects = {}, values = {}, headers = {}, entries = {}, extra = {}, images = {} };
     events.d3d_present();
     assert(depth == 0, 'unbalanced ImGui calls');
     return frame;
@@ -369,6 +383,7 @@ local function shows(text)
     return false;
 end
 assert(shows('Show or hide: M') and shows('Zoom in: Not set'), 'M is the default');
+assert(shows('Zoom in: .') and shows('Zoom out: /') and defaults.keys.zoom_in == '190' and defaults.keys.zoom_out == '191', 'period and slash zoom');
 key_down(M); key_up(M); assert(not present().drawn, 'M hides the map'); key_down(M); key_up(M);
 bind('toggle', M, 0xA2); assert(shows('Show or hide: Ctrl + M'), 'recorded in any order, left Ctrl counts as Ctrl');
 bind('zoom_in', M); bind('zoom_out', M, N);
@@ -385,6 +400,36 @@ ui.click = 'Set##keys_toggle'; present(); ui.click = nil; key_down(0x1B); key_up
 assert(shows('Show or hide: Ctrl + M'), 'Escape keeps the old bind');
 ui.click = 'Clear##keys_toggle'; present(); ui.click = nil; assert(shows('Show or hide: Not set'));
 assert(saved.keys.toggle == '' and saved.keys.zoom_out == '77' and defaults.keys.toggle == '77', 'a cleared bind stays cleared');
+
+-- The game plays from DirectInput, so bound keys are removed from that too. 50 is M, 29 Ctrl, 49 N.
+local state_data = ffi.new('uint8_t[256]');
+local function game_sees(...)
+    ffi.fill(state_data, 256);
+    for _, code in ipairs({ ... }) do state_data[code] = 0x80; end
+    events.key_state({ data_raw = state_data, size = 256 });
+    local seen = {};
+    for i = 0, 255 do if (state_data[i] ~= 0) then table.insert(seen, i); end end
+    return table.concat(seen, ',');
+end
+local function press_data(code, down) local e = { key = code, down = down ~= false, blocked = false }; events.key_data(e); return e.blocked; end
+bind('toggle', M); ui.chat = 0;
+assert(press_data(50) and not press_data(49), 'the bound key is kept from the game');
+assert(game_sees(50, 49) == '49', 'and stays kept while held'); assert(not press_data(50, false));
+ui.chat = 0x11; assert(not press_data(50) and game_sees(50) == '50', 'typing still works'); ui.chat = 0; game_sees();
+bind('toggle', CTRL, M);
+assert(game_sees(50) == '50', 'M without Ctrl is the game\'s');
+game_sees(); assert(game_sees(29, 50) == '29', 'the combination takes M');
+assert(game_sees(50) == '', 'until M is let go, even if Ctrl goes first'); game_sees(); assert(game_sees(50) == '50');
+pressed[CTRL] = true; assert(press_data(50) and not press_data(29)); press_data(50, false); pressed[CTRL] = nil;
+bind('zoom_out', N); game_sees();
+assert(game_sees(49) == '');
+game_sees(); events.command({ command = '/cxi' }); assert(game_sees(49) == '49' and not press_data(49), 'zoom keys are the game\'s while the map is hidden');
+assert(not key_down(N).blocked); key_up(N); events.command({ command = '/cxi' }); present();
+ui.click = 'Set##keys_toggle'; present(); ui.click = nil;
+assert(press_data(30) and game_sees(30, 50) == '', 'the game gets nothing while a bind is being set');
+key_down(0x1B); key_up(0x1B); game_sees(); assert(game_sees(30) == '30');
+ui.click = 'Clear##keys_toggle'; present(); ui.click = nil; ui.click = 'Clear##keys_zoom_out'; present(); ui.click = nil;
+bind('zoom_out', M);
 
 -- Controller binds. Xbox: 5 is Back, 15 is Y, 8 is LB, 16 is LT. DirectInput: 32 is the D-pad, 48 is button 1.
 local function pad(event, button, value)
@@ -484,9 +529,22 @@ end
 f = hint('77', '');
 local at = f.labels['Press M to close'];
 near(at[1], ui.win[1] + 500 - 16 * 7 - 6); near(at[2], ui.win[2] + 4);
+local tip_at = f.labels['Right click to add or edit markers'];
+near(tip_at[1], ui.win[1] + 500 - 34 * 7 - 20, 'bottom right'); near(f.labels['Other maps'][1], ui.win[1] + 8, 'bottom left'); near(tip_at[2], ui.win[2] + ui.win[4] - 13 - 4);
+ui.win[3] = 300; f = present(); assert(f.labels['Right click to add or edit markers'][2] < f.labels['Other maps'][2] - 13, 'above it when narrow'); ui.win[3] = 500;
 assert(hint('17,77', '1005,1015').labels['Press Ctrl + M or Back + Y to close']);
 assert(hint('', '1005').labels['Press Back to close']);
 for label in pairs(hint('', '').labels) do assert(not label:find('to close'), 'nothing bound, nothing shown'); end
+-- The zoom binds are listed under it, and only the ones that are set.
+local zoom_binds = { saved.keys.zoom_in, saved.keys.zoom_out, saved.buttons.zoom_in, saved.buttons.zoom_out };
+saved.keys.zoom_out, saved.buttons.zoom_in = '', '';
+saved.keys.zoom_in, saved.buttons.zoom_out = '33', '1009'; f = hint('77', '');
+local close_at, in_at, out_at = f.labels['Press M to close'];
+for label, at in pairs(f.labels) do if (label:find('to zoom in$')) then in_at = at; elseif (label:find('to zoom out$')) then out_at = at; end end
+assert(in_at and out_at and close_at[2] < in_at[2] and in_at[2] < out_at[2], 'close, zoom in, zoom out');
+saved.keys.zoom_in, saved.buttons.zoom_out = '', '';
+for label in pairs(hint('77', '').labels) do assert(not label:find('to zoom'), 'unbound zoom is not listed'); end
+saved.keys.zoom_in, saved.keys.zoom_out, saved.buttons.zoom_in, saved.buttons.zoom_out = unpack(zoom_binds);
 hint('77', '');
 
 -- Each map, and each floor of it, remembers its own zoom.
@@ -610,7 +668,9 @@ click('Always turn it back on'); assert(saved.follow_on_open == true); events.co
 local function alpha(v) return math.floor(v * 255 + 0.5); end
 ui.toolbar = 80; present(); f = present();
 local bar, back = f.rects[1], f.rects[2];
-assert(f.bg == 0 and #f.rects == 3 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
+local backgrounds = 0; -- Every rect but the ones behind labels.
+for _, rect in ipairs(f.rects) do if (rect.alpha ~= alpha(0.3)) then backgrounds = backgrounds + 1; end end
+assert(f.bg == 0 and backgrounds == 6 and bar.a[2] == ui.win[2] and bar.b[2] == ui.win[2] + 80 and back.a[2] == ui.win[2] + 80, 'toolbar, then map');
 assert(bar.alpha == alpha(0.35) and back.alpha == alpha(0.35));
 events.command({ command = '/cxi settings' });
 ui.slide = 'Toolbar background opacity'; present(); ui.slide = nil; f = present();
@@ -629,6 +689,14 @@ ui.toolbar = 80; ui.win = { 0, 0, 500, 500 }; present(); f = present();
 assert(f.labels['Hide toolbar'] and f.rows[1]:find('Settings$') and f.rows[#f.rows]:find('Follow me$'), f.rows[1]);
 click('Hide toolbar'); f = present(); assert(not saved.show_toolbar and #f.rows == 0 and f.labels['Show toolbar'] and f.image);
 click('Show toolbar'); f = present(); assert(saved.show_toolbar and #f.rows > 0);
+
+-- With the toolbar hidden, a button over the map turns following back on.
+if (not present().follow) then click('Follow me'); end
+click('Hide toolbar'); assert(not present().labels['Follow me'], 'no button while following');
+ui.active, ui.mouse = true, { 50, 50 }; present(); ui.mouse = { 80, 50 }; present(); ui.active = false;
+f = present(); assert(f.labels['Follow me'] and f.labels['Follow me'][2] > f.labels['Show toolbar'][2], 'under Show toolbar');
+click('Follow me'); assert(not present().labels['Follow me'], 'it goes away');
+click('Show toolbar'); f = present(); assert(f.follow and not f.labels['Follow me']);
 events.command({ command = '/cxi settings' }); click('Bottom'); events.command({ command = '/cxi settings' }); present(); f = present();
 assert(saved.toolbar_bottom and f.rows[1]:find('Follow me$') and f.rows[2]:find('Notepad$') and f.rows[3]:find('Settings$'), table.concat(f.rows, ' | '));
 local bar
@@ -638,6 +706,79 @@ near(f.labels['Hide toolbar'][1], 8, 'the button stays at the top left of the ma
 click('Hide toolbar'); f = present(); assert(#f.rows == 0 and f.labels['Show toolbar']); click('Show toolbar');
 events.command({ command = '/cxi settings' }); click('Top'); events.command({ command = '/cxi settings' }); assert(not saved.toolbar_bottom);
 ui.toolbar = nil; present();
+
+-- Other maps are listed by region, and can be viewed in place of the player's or in a window of their own.
+me.zone, floor_now = 101, 1; ui.win = { 0, 0, 500, 500 }; saved.zoom_mode = 'same'; present(); f = present();
+local home_zoom, home_saved = (f.image.b[1] - f.image.a[1]) / 512, saved.zoom;
+assert(f.labels['Other maps'] and not f.labels['My map'] and not f.menu);
+click('Other maps'); f = present(); assert(f.menu and #f.headers == 1 and f.headers[1] == 'Ronfaure');
+assert(f.entries['Zone 101##101'] == true and f.entries['Zone 100##100'] == false, 'one entry for each zone');
+local count = 0; for _ in pairs(f.entries) do count = count + 1; end assert(count == 2);
+click('Zone 100##100'); present(); f = present();
+assert(not f.menu and f.labels['My map'] and f.labels['Zone 100'] and not f.follow, 'browsing another map');
+assert(not f.labels['Map 1'], 'no buttons for a zone with one map');
+near(f.image.b[1] - f.image.a[1], math.min(ui.win[3], ui.win[4]), 'shown whole');
+assert(not f.arrow and #f.circles == 0, 'the player is not on it');
+click('1x'); assert(saved.zoom == home_saved and saved.zooms['100_0'] ~= 1, 'zooming it is not remembered');
+click('My map'); present(); f = present();
+assert(not f.labels['My map'] and f.follow and f.arrow); near((f.image.b[1] - f.image.a[1]) / 512, home_zoom, 'back as it was');
+click('Other maps'); click('Zone 100##100'); click('Other maps'); present(); click('Follow me'); present(); f = present();
+assert(not f.labels['My map'] and f.follow, 'Follow me goes back too');
+click('Other maps'); click('Zone 100##100'); events.command({ command = '/cxi' }); events.command({ command = '/cxi' }); present();
+assert(not present().labels['My map'], 'reopening the map shows your own');
+
+-- A zone with several maps has a button for each over the top middle, counted from 1. Floors sharing a map share one.
+f = present();
+assert(f.labels['Map 1'] and f.labels['Map 2'] and not f.labels['Map 3']);
+near((f.labels['Map 1'][1] - 4 + f.labels['Map 2'][1] - 4 + 43) / 2, 250, 'centred'); assert(f.labels['Map 1'][2] < 30);
+click('Map 2##main'); present(); f = present();
+assert(f.labels['My map'] and f.labels['Zone 101 (map 2)'] and #f.images == 1, 'the other map of this zone');
+click('Map 1##main'); present(); f = present(); assert(not f.labels['My map'] and f.arrow, 'picking your own map goes home');
+floor_now = 3; present(); f = present();
+assert(f.arrow and f.labels['Map 1'] and not f.labels['My map']);
+click('Map 1##main'); present(); assert(not present().labels['My map'], 'a floor sharing the map is the same map');
+floor_now = 1; present();
+ui.win[3] = 260; f = present(); assert(f.labels['Map 1'][2] > 60, 'below the other buttons when narrow'); ui.win[3] = 500; present();
+printed = {}; events.command({ command = '/cxi maps' });
+assert(#printed == 5 and printed[1]:find('zone 101') and printed[2]:find('floor 1:') and printed[5]:find('floor 3:.*map 1'));
+
+-- Clicking outside the list closes it.
+local function press_mouse(where) ui[where], ui.left = true, true; present(); ui[where], ui.left = nil, nil; return present(); end
+click('Other maps'); assert(present().menu);
+assert(press_mouse('in_menu').menu, 'clicks in the list leave it open');
+assert(press_mouse('on_button').menu, 'its own button does not close and reopen it');
+ui.left = true; present(); ui.left = nil; assert(not present().menu);
+click('Other maps'); ui.right = true; present(); ui.right = false; assert(not present().menu, 'right clicks too');
+-- Labels on the map have a faint backing: the two reminders, and a marker's note.
+local function backings()
+    local n = 0;
+    for _, rect in ipairs(present().rects) do if (rect.alpha == 76 or rect.alpha == 77) then n = n + 1; end end
+    return n;
+end
+assert(backings() >= 2, 'reminders are backed');
+local textures = alive;
+click('Other maps'); click('##window_100'); present(); f = present();
+assert(f.menu and f.extra['1'] == 'Zone 100' and #f.images == 2 and alive == textures + 1, 'its own window and image');
+ui.click = '##window_100'; f = present(); ui.click = nil; assert(f.focused); present(); assert(#present().images == 2, 'not opened twice');
+click('Other maps'); assert(not present().menu);
+events.command({ command = '/cxi' }); f = present(); assert(not f.drawn and f.extra['1'], 'stays while the main map is hidden'); events.command({ command = '/cxi' });
+ui.close_extra = '1'; present(); ui.close_extra = nil; f = present(); assert(not f.extra['1'] and #f.images == 1 and alive == textures, 'closing frees the image');
+
+-- An extra window switches between the maps of its zone too.
+click('Other maps'); click('##window_101'); click('Other maps'); present(); f = present();
+assert(f.extra['1'] == 'Zone 101 (map 1)' and #f.images == 2);
+-- Its zoom buttons sit over the top middle, with the buttons for the zone's maps below them.
+f = present();
+assert(f.labels['Show whole map'] and f.labels['5x'] and f.labels['Show whole map'][2] < 30);
+local function extra_width() local image = present().images[2]; return (image.b[1] - image.a[1]) / 512; end
+local main_zoom, before_zoom = (present().images[1].b[1] - present().images[1].a[1]) / 512, saved.zoom;
+for _, n in ipairs({ 1, 3, 5 }) do click(n .. 'x##window_1'); near(extra_width(), n, 'preset in the window'); end
+click('Show whole map##window_1'); near(extra_width(), math.min(ui.win[3], ui.win[4]) / 512, 'whole map in the window');
+near((present().images[1].b[1] - present().images[1].a[1]) / 512, main_zoom); assert(saved.zoom == before_zoom, 'the main map is left alone');
+assert(present().labels['Map 1'][2] > present().labels['Show whole map'][2] + 13, 'no overlap');
+click('Map 2##window_1'); present(); f = present(); assert(f.extra['1'] == 'Zone 101 (map 2)' and #f.images == 2 and not f.labels['My map']);
+click('Map 1##window_1'); present(); assert(#present().images == 2);
+ui.close_extra = '1'; present(); ui.close_extra = nil; present();
 
 -- Default buttons put back one thing at a time.
 events.command({ command = '/cxi settings' });
@@ -650,6 +791,13 @@ click('Default##marker'); f = present();
 assert(saved.marker.shape == 'Circle' and saved.marker.size == 4 and saved.marker.fill_color[1] == 1 and saved.map_opacity == 0.5);
 assert(saved.marker ~= defaults.marker and saved.marker.fill_color ~= defaults.marker.fill_color, 'its own copy');
 events.command({ command = '/cxi settings' });
+
+-- A window of another map has its own markers.
+click('Other maps'); click('##window_100'); click('Other maps'); present();
+events.command({ command = '/cxi' }); present();
+ui.mouse, ui.right = { 250, 250 }, true; present(); ui.right = false; ui.note = 'Far away'; present(); ui.note = nil; click('Add marker'); present(3);
+assert(stored('markers', '100_0'):find('Far away'), 'saved for that map'); assert(not stored('markers', '101_1'):find('Far away'));
+ui.close_extra = '1'; present(); ui.close_extra = nil; events.command({ command = '/cxi' }); ui.mouse = { -100, -100 };
 
 -- Window size, closing, commands.
 ui.win = { 5, 6, 700, 400 }; present(); assert(saved.window.w == 700);

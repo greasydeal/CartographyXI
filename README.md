@@ -1,21 +1,56 @@
 # CartographyXI
 
-An [Ashita v4](https://www.ashitaxi.com/) addon for Final Fantasy XI. It shows the map of your current zone, with your position and facing, in a window you can resize, zoom and make see-through.
+**Your map, always where you want it.** An [Ashita v4](https://www.ashitaxi.com/) addon for Final Fantasy XI that puts a live map of your zone on screen, so you can keep playing while you find your way.
 
 ![The map window, with the toolbar above the map](docs/map-window.png)
 
-Maps come from the game's own files, so there is nothing else to download. If you use XIPivot, its replacement maps are used in the order you set there. You can switch to the original maps for everything in the settings window, or for a single map with the buttons above it. The addon only reads from the game; it changes nothing and sends nothing.
+## Why you'll like it
 
-**Status:** the map and your position work in the game.
+- **Never lose your place.** You are on the map at all times, and it follows you as you move, zone and change floors. Pick the arrow marker to see which way you face.
+- **Fits your screen.** Resize it, zoom it, make it see-through, or hide the toolbar for a clean map.
+- **Make it your own.** Drop markers on that rare spawn or hard-to-find door, and keep a notepad for every map and floor.
+- **Look ahead.** Browse any other map by region, or pin one open in its own window while you travel.
+- **Find your friends.** See nearby party and alliance members, and hover to see who's who.
+- **Keyboard or controller.** Open the map with one press, using whatever keys or buttons suit you.
+- **Your maps, your style.** Uses the game's own maps, or your XIPivot map pack. Switch with a click.
+- **Nothing extra to download,** and nothing sent to the server. It reads what your game already knows.
+
+## Map markers
+
+Right-click anywhere on the map to leave yourself a note. Pick a shape and color, and choose whether the note stays on screen or waits until you hover. Right-click a marker again to change or remove it.
+
+<img src="docs/map-marker.png" alt="Adding a map marker with a note" width="520">
+
+## A notepad for every map
+
+Keep your camp notes, drop lists and hard-won lessons where you'll need them. Press **Notepad** and write whatever you like. Each map and floor remembers its own page.
+
+<img src="docs/notepad.png" alt="The notepad for Buburimu Peninsula" width="385">
+
+## Every map, wherever you are
+
+Planning your next trip? Browse any zone by region without leaving where you stand. Keep the ones you need open side by side in their own windows.
+
+![The list of other maps, with two more maps open in their own windows](docs/other-maps.png)
+
+## Settings
+
+Set it up once, just the way you like it: toolbar on top or bottom, see-through backgrounds, window size, your own player marker, party and alliance colors, and key or controller binds. Changed your mind? Reset to defaults any time.
+
+<img src="docs/settings-window.png" alt="The settings window" width="450">
 
 ## Install
 
 1. Copy the `cartographyxi` folder into the `addons` folder of your Ashita install.
 2. In game, type `/addon load cartographyxi`.
 
-It is written for Ashita 4.30.
+It is made for Ashita 4.30.
 
-## Use
+## Quick controls
+
+**M** opens and closes the map. A bound key is used by the addon only, so the game no longer sees it (in a combination such as Ctrl + M, the game still sees Ctrl).
+
+While the map is open, **.** zooms in and **/** zooms out. To type a command that starts with **/**, press Space to open the chat line first.
 
 | Do this | To |
 | --- | --- |
@@ -27,28 +62,17 @@ It is written for Ashita 4.30.
 | **Show whole map** | Fit the full map in the window |
 | Left-drag the map | Look around (stops following you) |
 | Right-click the map | Add a marker with a note there, or change the marker under the mouse |
+| **Map 1**, **Map 2**, ... top of the map | Switch between the maps of a zone that has several |
+| **Other maps**, bottom left of the map | Look at any zone's map, listed by region. The small window icon beside a zone opens it in its own window, with its own **Show whole map**, **1x**, **3x** and **5x** buttons |
+| **My map**, beside it | Go back to the map you are on |
 | **Notepad** button, or `/cxi notepad` | Open a notepad for the current map |
 | **Party**, **Alliance**, **Markers** | Show or hide party members, alliance members and your own markers |
-| **Hide toolbar** / **Show toolbar**, top left of the map | Hide or bring back the controls |
-| **Settings** button, or `/cxi settings` | Open the settings window: toolbar position (top or bottom), toolbar and map background opacity, window size, map images, whether **Follow me** turns back on when you open the map, zoom on new maps, player marker (shape, size, fill, outline), **Default** buttons for window size, background opacity and the player marker, party and alliance colors, key and controller binds, reset |
+| **Hide toolbar** / **Show toolbar**, top left of the map | Hide or bring back the controls. While they are hidden and the map isn't following you, a **Follow me** button appears underneath |
+| **Settings** button, or `/cxi settings` | Open the settings window |
 | `/cxi` | Show or hide the map |
 | `/cxi reset` | Put the window back where it started |
 
-### Settings window
-
-<img src="docs/settings-window.png" alt="The settings window" width="450">
-
-### Details
-
-The map opens the first time you load the addon, and after that it stays open or closed as you left it. Each time the addon loads, the chat log says how to show or hide it. **M** shows or hides the map. You can change that key, and set keys for zooming in and out. In the settings window, press **Set**, hold the keys you want (up to four, such as Ctrl + M), then let go. Binds are ignored while you type in chat. The game still sees the keys, so pick ones it does not use.
-
-Controller binds work the same way and start out empty. Xbox (XInput) and other (DirectInput) controllers both work, except for the sticks. A bind only goes off when no other button is held, so it won't clash with macros. The button that completes a combination is kept from the game; the ones pressed before it are not.
-
-The zoom number stays the same when you change maps. In the settings window you can instead have each map, including each floor of a dungeon, remember its own zoom, or match real distances. Matching changes the number a lot between towns and outdoor zones: the Buburimu Peninsula map covers four times the distance across that the Mhaura map does, so 1.4x becomes 5.6x.
-
-Party and alliance members show up while they are close enough for the game to load them, and only on the map you are looking at. Hold the mouse over one to see the name.
-
-Settings are saved for each character. Markers and notepad text are shared by all your characters, and resetting the settings leaves them alone. Each map, including each floor of a dungeon, has its own plain text files in `config\addons\cartographyxi`, under `markers` and `notepad`.
+Your markers and notes are shared by all your characters and stay put if you reset your settings.
 
 ## Tests
 
