@@ -21,6 +21,12 @@ Right-click anywhere on the map to leave yourself a note. Pick a shape and color
 
 <img src="docs/map-marker.png" alt="Adding a map marker with a note" width="520">
 
+## A notepad for every map
+
+Keep your camp notes, drop lists and hard-won lessons where you'll need them. Press **Notepad** and write whatever you like. Each map and floor remembers its own page.
+
+<img src="docs/notepad.png" alt="The notepad for Buburimu Peninsula" width="385">
+
 ## Every map, wherever you are
 
 Planning your next trip? Browse any zone by region without leaving where you stand. Keep the ones you need open side by side in their own windows.
